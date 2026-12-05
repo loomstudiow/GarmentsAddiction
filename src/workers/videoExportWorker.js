@@ -68,12 +68,12 @@ function applyMaterialProps(mat, props, insideColor) {
   }
 }
 
-async function setupExportScene(snapshot, width, height, fps, durationSeconds, motion) {
+async function setupExportScene(snapshot, width, height, fps, durationSeconds, motion, isMobile = false) {
   offscreen = new OffscreenCanvas(width, height);
   renderer = new THREE.WebGLRenderer({
     canvas: offscreen,
-    antialias: true,
-    preserveDrawingBuffer: true,
+    antialias: !isMobile,
+    preserveDrawingBuffer: false,
     alpha: false,
     powerPreference: 'high-performance'
   });
@@ -111,9 +111,9 @@ async function setupExportScene(snapshot, width, height, fps, durationSeconds, m
     designTex = new THREE.Texture(snapshot.designBitmap);
     designTex.flipY = false;
     designTex.colorSpace = THREE.SRGBColorSpace;
-    designTex.minFilter = THREE.LinearFilter;
+    designTex.minFilter = THREE.LinearMipmapLinearFilter;
     designTex.magFilter = THREE.LinearFilter;
-    designTex.generateMipmaps = false;
+    designTex.generateMipmaps = true;
     designTex.anisotropy = 4;
     designTex.needsUpdate = true;
   }
@@ -497,7 +497,7 @@ self.onmessage = async (event) => {
   if (data.type === 'INIT') {
     isStopped = false;
     try {
-      await setupExportScene(data.snapshot, data.width, data.height, data.fps, data.durationSeconds, data.motion);
+      await setupExportScene(data.snapshot, data.width, data.height, data.fps, data.durationSeconds, data.motion, Boolean(data.isMobile));
       if (isStopped) return;
       const firstBitmap = stepAndRenderFrame(0, 0);
       if (firstBitmap) {

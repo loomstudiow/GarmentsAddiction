@@ -117,12 +117,19 @@ export function initPwa() {
           const worker = reg.active || navigator.serviceWorker.controller;
           if (!worker) return;
           worker.postMessage({ type: 'GET_OFFLINE_STATUS' });
-          // Start background caching of 3D garment models & textures after initial paint
-          setTimeout(() => {
-            if (navigator.onLine) {
-              worker.postMessage({ type: 'CACHE_ALL_MODELS' });
-            }
-          }, 2000);
+          // Defer background caching until initial 3D studio assets finish loading so mobile bandwidth & CPU stay unobstructed
+          const startWarm = () => {
+            setTimeout(() => {
+              if (navigator.onLine && !state.offlineReady) {
+                worker.postMessage({ type: 'CACHE_ALL_MODELS' });
+              }
+            }, 8000);
+          };
+          if (document.readyState === 'complete') {
+            startWarm();
+          } else {
+            window.addEventListener('load', startWarm, { once: true });
+          }
         };
 
         if (reg.active) {

@@ -62,7 +62,7 @@ async function cacheAllModels() {
       try {
         const existing = await cache.match(targetUrl);
         if (!existing) {
-          const response = await fetch(targetUrl, { cache: 'no-cache' });
+          const response = await fetch(targetUrl);
           if (response && response.ok) {
             await cache.put(targetUrl, response.clone());
           }

@@ -34,16 +34,25 @@ export class SceneManager {
     this.onLoadProgress = null;
     this.loadProgress = 0;
     this.isPaused = false;
+    this.renderFramesRemaining = 60;
+    this.isBackgroundExporting = false;
+    this._lastBgExportRenderTime = 0;
 
-    // 1. Renderer (Unified crisp graphics & pixel density across all mobile and desktop devices)
+    const isMobile = typeof window !== 'undefined' && (
+      window.innerWidth < 768 ||
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '')
+    );
+    this.isMobileDevice = isMobile;
+
+    // 1. Renderer (Disable heavy 4x MSAA tile resolve on mobile GPUs while keeping crisp pixel density)
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isMobile,
       preserveDrawingBuffer: true,
       alpha: true,
       powerPreference: 'high-performance'
     });
     this.renderer.setSize(this.width, this.height);
-    this.unifiedMaxPixelRatio = 1.5;
+    this.unifiedMaxPixelRatio = isMobile ? 1.25 : 1.5;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.unifiedMaxPixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -66,10 +75,14 @@ export class SceneManager {
     this.controls.minDistance = isMobilePortrait ? 6.5 : 5.0;
     this.controls.maxDistance = 38;
     this.controls.target.set(0, 0.75, 0);
+    this.controls.addEventListener('change', () => {
+      this.markNeedsRender(6);
+    });
 
     // Auto-pause turntable spin on canvas touch/pointer interaction to eliminate rotation fight
     this.onTurntableAutoPause = null;
     this.handleCanvasPointerDown = () => {
+      this.markNeedsRender(45);
       if (this.animationMode === 'turntable') {
         this.setAnimationMode('static');
         if (this.onTurntableAutoPause) {
@@ -78,15 +91,19 @@ export class SceneManager {
       }
     };
     this.renderer.domElement.addEventListener('pointerdown', this.handleCanvasPointerDown, { passive: true });
+    this.renderer.domElement.addEventListener('wheel', () => this.markNeedsRender(30), { passive: true });
 
     // Zoom state (independent toggle: default wide/unzoomed per user request)
     this.isZoomed = false;
     this.currentCameraView = 'front';
 
-    // 5. Canvas Design Manager (Optimized 2048x2048 texture with 60 FPS RAF scheduling)
+    // 5. Canvas Design Manager (Mipmapped dynamic texture with cached base weave)
     this.designManager = new CanvasDesignManager('#ffffff');
     this.designManager.setGarmentType(initialGarmentType);
-    this.designManager.subscribe(() => this.updateDecalVisibility());
+    this.designManager.subscribe(() => {
+      this.updateDecalVisibility();
+      this.markNeedsRender(8);
+    });
 
     // 6. 3D Model references & animations
     this.tshirtPivot = null;
@@ -275,20 +292,21 @@ export class SceneManager {
   }
 
   initMaterials() {
-    // Texture maps
+    // Texture maps (mark render dirty on async completion for idle-skipping loop)
+    const onTexReady = () => this.markNeedsRender(4);
     const textureLoader = new THREE.TextureLoader();
-    const normalMap = textureLoader.load(getAssetUrl('/models/normaldetailsv2.jpg'));
+    const normalMap = textureLoader.load(getAssetUrl('/models/normaldetailsv2.jpg'), onTexReady);
     normalMap.wrapS = THREE.ClampToEdgeWrapping;
     normalMap.wrapT = THREE.ClampToEdgeWrapping;
     normalMap.flipY = false;
 
     // Authentic woven cotton micro-normal map for realistic textile drape & specular response
-    const fabricMicroNormalMap = textureLoader.load(getAssetUrl('/models/NormalFabric.png'));
+    const fabricMicroNormalMap = textureLoader.load(getAssetUrl('/models/NormalFabric.png'), onTexReady);
     fabricMicroNormalMap.wrapS = THREE.RepeatWrapping;
     fabricMicroNormalMap.wrapT = THREE.RepeatWrapping;
     fabricMicroNormalMap.repeat.set(36, 36);
 
-    const aoTexture = textureLoader.load(getAssetUrl('/models/ao_tshirt_outside.jpg'));
+    const aoTexture = textureLoader.load(getAssetUrl('/models/ao_tshirt_outside.jpg'), onTexReady);
     aoTexture.flipY = false;
 
     const maxAniso = Math.min(this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 4, 4);
@@ -320,6 +338,7 @@ export class SceneManager {
             this.scene.environment = envMap;
             hdrTexture.dispose();
             pmremGenerator.dispose();
+            this.markNeedsRender(4);
           },
           undefined,
           (err) => {
@@ -389,6 +408,15 @@ export class SceneManager {
     });
   }
 
+  markNeedsRender(frames = 8) {
+    this.renderFramesRemaining = Math.max(this.renderFramesRemaining || 0, frames);
+  }
+
+  setBackgroundExporting(active) {
+    this.isBackgroundExporting = Boolean(active);
+    this._lastBgExportRenderTime = 0;
+  }
+
   triggerLoadedIfReady(force = false) {
     if (this.hasTriggeredLoaded) return;
     const ready = force || this.isGarmentModelLoaded(this.garmentType);
@@ -403,6 +431,7 @@ export class SceneManager {
       if (this.onLoadProgress) {
         this.onLoadProgress(100);
       }
+      this.markNeedsRender(12);
       if (this.onLoaded) {
         this.onLoaded();
       }
@@ -510,26 +539,18 @@ export class SceneManager {
           if (this.tshirtStatic.geometry && this.tshirtStatic.geometry.attributes.uv && !this.tshirtStatic.geometry.attributes.uv2) {
             this.tshirtStatic.geometry.attributes.uv2 = this.tshirtStatic.geometry.attributes.uv;
           }
-          if (!this.originalTshirtStaticPositions && this.tshirtStatic.geometry?.attributes?.position) {
-            this.originalTshirtStaticPositions = new Float32Array(this.tshirtStatic.geometry.attributes.position.array);
-          }
-          if (!this.originalTshirtStaticNormals && this.tshirtStatic.geometry?.attributes?.normal) {
-            this.originalTshirtStaticNormals = new Float32Array(this.tshirtStatic.geometry.attributes.normal.array);
-          }
           this.tshirtStatic.material = this.shirtMaterial;
-          this.tshirtStatic.castShadow = true;
-          this.tshirtStatic.receiveShadow = true;
+          this.tshirtStatic.castShadow = false;
+          this.tshirtStatic.receiveShadow = false;
           this.tshirtStatic.position.set(0, -0.427445, 0);
           this.tshirtStatic.rotation.set(Math.PI / 2, 0, 0);
           this.tshirtStatic.scale.set(0.01, 0.01, 0.01);
           this.tshirtStatic.visible = true;
 
-          // Cache authentic geometries for oversized and regular fits
+          // Reuse static geometry reference directly without duplicating 62k vertices in mobile RAM
           if (this.tshirtStatic.geometry) {
-            this.tshirtOversizedGeometry = this.tshirtStatic.geometry.clone();
-            this.tshirtOversizedGeometry.name = 'tshirt_geometry_oversized';
-            this.tshirtRegularGeometry = this.tshirtStatic.geometry.clone();
-            this.tshirtRegularGeometry.name = 'tshirt_geometry_regular';
+            this.tshirtOversizedGeometry = this.tshirtStatic.geometry;
+            this.tshirtRegularGeometry = this.tshirtStatic.geometry;
           }
         }
 
@@ -538,15 +559,9 @@ export class SceneManager {
           if (this.tshirtWaves.geometry && this.tshirtWaves.geometry.attributes.uv && !this.tshirtWaves.geometry.attributes.uv2) {
             this.tshirtWaves.geometry.attributes.uv2 = this.tshirtWaves.geometry.attributes.uv;
           }
-          if (!this.originalTshirtWavesPositions && this.tshirtWaves.geometry?.attributes?.position) {
-            this.originalTshirtWavesPositions = new Float32Array(this.tshirtWaves.geometry.attributes.position.array);
-          }
-          if (!this.originalTshirtWavesNormals && this.tshirtWaves.geometry?.attributes?.normal) {
-            this.originalTshirtWavesNormals = new Float32Array(this.tshirtWaves.geometry.attributes.normal.array);
-          }
           this.tshirtWaves.material = this.shirtMaterial;
-          this.tshirtWaves.castShadow = true;
-          this.tshirtWaves.receiveShadow = true;
+          this.tshirtWaves.castShadow = false;
+          this.tshirtWaves.receiveShadow = false;
           this.tshirtWaves.position.set(7.041597, -0.387188, 0.135978);
           this.tshirtWaves.rotation.set(0, 0, 0);
           this.tshirtWaves.scale.set(1, 1, 1);
@@ -558,15 +573,9 @@ export class SceneManager {
           if (this.tshirtWalking.geometry && this.tshirtWalking.geometry.attributes.uv && !this.tshirtWalking.geometry.attributes.uv2) {
             this.tshirtWalking.geometry.attributes.uv2 = this.tshirtWalking.geometry.attributes.uv;
           }
-          if (!this.originalTshirtWalkingPositions && this.tshirtWalking.geometry?.attributes?.position) {
-            this.originalTshirtWalkingPositions = new Float32Array(this.tshirtWalking.geometry.attributes.position.array);
-          }
-          if (!this.originalTshirtWalkingNormals && this.tshirtWalking.geometry?.attributes?.normal) {
-            this.originalTshirtWalkingNormals = new Float32Array(this.tshirtWalking.geometry.attributes.normal.array);
-          }
           this.tshirtWalking.material = this.shirtMaterial;
-          this.tshirtWalking.castShadow = true;
-          this.tshirtWalking.receiveShadow = true;
+          this.tshirtWalking.castShadow = false;
+          this.tshirtWalking.receiveShadow = false;
           this.tshirtWalking.position.set(-7.923582, -0.137349, 0);
           this.tshirtWalking.rotation.set(0, 0, 0);
           this.tshirtWalking.scale.set(1, 1, 1);
@@ -1229,6 +1238,7 @@ export class SceneManager {
     } else if (preset !== 'custom' && this.scene.background === this.customBgTexture) {
       this.scene.background = null;
     }
+    this.markNeedsRender(6);
   }
 
   setCustomBackgroundImage(imageUrl) {
@@ -1244,6 +1254,7 @@ export class SceneManager {
           if (this.backdropMode === 'custom') {
             this.scene.background = texture;
           }
+          this.markNeedsRender(6);
         },
         undefined,
         (err) => {
@@ -1255,6 +1266,7 @@ export class SceneManager {
       if (this.backdropMode === 'custom') {
         this.scene.background = null;
       }
+      this.markNeedsRender(6);
     }
   }
 
@@ -1322,6 +1334,7 @@ export class SceneManager {
     updateShader(this.shirtMaterial);
     if (this.tshirtWaves) updateShader(this.tshirtWaves.material);
     if (this.tshirtWalking) updateShader(this.tshirtWalking.material);
+    this.markNeedsRender(8);
   }
 
   setPuffPrint(intensity) {
@@ -1331,6 +1344,7 @@ export class SceneManager {
       this.shirtMaterial.normalScale.set(scaleVal, scaleVal);
       this.shirtMaterial.needsUpdate = true;
     }
+    this.markNeedsRender(8);
   }
 
   setCameraAnimationMode(mode) {
@@ -1347,6 +1361,7 @@ export class SceneManager {
         this.setAnimationMode('static');
       }
     }
+    this.markNeedsRender(8);
   }
 
   getActiveGarmentRoot() {
@@ -1685,6 +1700,7 @@ export class SceneManager {
         specularIntensity: preset.specularIntensity !== undefined ? preset.specularIntensity : 0.18
       };
     }
+    this.markNeedsRender(12);
   }
 
   setupContactShadow() {
@@ -2208,10 +2224,11 @@ export class SceneManager {
     if (onDone) this.hoodieCallbacks.push(onDone);
 
     const gltfLoader = new GLTFLoader();
+    const onTexReady = () => this.markNeedsRender(4);
     const textureLoader = new THREE.TextureLoader();
-    const hoodieDiffuse = textureLoader.load(getAssetUrl('/models/hoodie_diffuse.jpg'));
-    const hoodieNormal = textureLoader.load(getAssetUrl('/models/hoodie_normal.jpg'));
-    const hoodieRoughness = textureLoader.load(getAssetUrl('/models/hoodie_roughness.jpg'));
+    const hoodieDiffuse = textureLoader.load(getAssetUrl('/models/hoodie_diffuse.jpg'), onTexReady);
+    const hoodieNormal = textureLoader.load(getAssetUrl('/models/hoodie_normal.jpg'), onTexReady);
+    const hoodieRoughness = textureLoader.load(getAssetUrl('/models/hoodie_roughness.jpg'), onTexReady);
     const maxAniso = Math.min(this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 4, 4);
     hoodieDiffuse.colorSpace = THREE.SRGBColorSpace;
     hoodieDiffuse.flipY = false;
@@ -2885,6 +2902,7 @@ export class SceneManager {
     }
 
     this.applyGarmentTypeVisibility();
+    this.markNeedsRender(12);
   }
 
   zoomIn(amount = 2.0) {
@@ -2895,6 +2913,7 @@ export class SceneManager {
     offset.setLength(newDist);
     this.camera.position.copy(this.controls.target).add(offset);
     this.controls.update();
+    this.markNeedsRender(8);
   }
 
   zoomOut(amount = 2.0) {
@@ -2905,6 +2924,7 @@ export class SceneManager {
     offset.setLength(newDist);
     this.camera.position.copy(this.controls.target).add(offset);
     this.controls.update();
+    this.markNeedsRender(8);
   }
 
   async setZoom(enabled) {
@@ -3045,6 +3065,7 @@ export class SceneManager {
     if (this.controls) {
       this.controls.minDistance = isMobilePortrait ? 6.5 : 5.0;
     }
+    this.markNeedsRender(8);
   }
 
   pause() {
@@ -3060,6 +3081,7 @@ export class SceneManager {
     if (!this.isPaused) return;
     this.isPaused = false;
     this.clock.getDelta(); // Clear delta backlog to avoid sudden jump
+    this.markNeedsRender(12);
     if (!this.animFrameId && !this.isDisposed) {
       this.animFrameId = requestAnimationFrame(this.animate);
     }
@@ -3085,6 +3107,34 @@ export class SceneManager {
         return;
       }
       this._lastRecordRenderTime = now;
+    } else if (this.isBackgroundExporting && this.isMobileDevice) {
+      // Share mobile GPU gracefully with the background export Worker thread (~24 FPS active preview)
+      const now = performance.now();
+      if (this._lastBgExportRenderTime && (now - this._lastBgExportRenderTime) < 40) {
+        return;
+      }
+      this._lastBgExportRenderTime = now;
+    }
+
+    // Update OrbitControls damping first and skip redundant WebGL draws when completely idle on mobile
+    if (this.cameraAnimationMode !== 'rotate' && this.cameraAnimationMode !== 'rotatezoom' && this.controls) {
+      if (this.controls.update()) {
+        this.markNeedsRender(2);
+      }
+    }
+
+    const hasContinuousMotion =
+      this.isRecordingVideo ||
+      this.animationMode !== 'static' ||
+      this.cameraAnimationMode !== 'none' ||
+      Boolean(this.targetMaterialProps) ||
+      this.knitProgress < 0.999;
+
+    if (!hasContinuousMotion && (this.renderFramesRemaining || 0) <= 0) {
+      return;
+    }
+    if (this.renderFramesRemaining > 0) {
+      this.renderFramesRemaining -= 1;
     }
 
     // High-precision clock delta with real-time clamping (never slow motion)
@@ -3309,8 +3359,6 @@ export class SceneManager {
       this.camera.position.z = Math.cos(this.cameraAngle) * r;
       this.camera.position.y = camTargetY + Math.sin(this.cameraZoomTime * 0.5) * 1.8;
       this.camera.lookAt(0, camTargetY, 0);
-    } else {
-      this.controls.update();
     }
 
     this.renderer.render(this.scene, this.camera);

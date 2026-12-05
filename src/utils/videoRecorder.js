@@ -244,6 +244,9 @@ export class CanvasVideoRecorder {
     this.activeWorker = worker;
 
     const terminateWorker = () => {
+      if (this.sceneManager?.setBackgroundExporting) {
+        this.sceneManager.setBackgroundExporting(false);
+      }
       if (this.activeWorker) {
         try {
           this.activeWorker.postMessage({ type: 'STOP' });
@@ -254,6 +257,15 @@ export class CanvasVideoRecorder {
         this.activeWorker = null;
       }
     };
+
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 768 ||
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || ''));
+
+    if (this.sceneManager?.setBackgroundExporting) {
+      this.sceneManager.setBackgroundExporting(true);
+    }
 
     // Wait for Worker WebGL2 scene & garment model to initialize before starting MediaRecorder clock
     await new Promise((resolve, reject) => {
@@ -283,7 +295,7 @@ export class CanvasVideoRecorder {
 
       const transferables = [snapshot.designBitmap, snapshot.customBgBitmap].filter(Boolean);
       worker.postMessage(
-        { type: 'INIT', snapshot, width, height, fps, durationSeconds, motion },
+        { type: 'INIT', snapshot, width, height, fps, durationSeconds, motion, isMobile },
         transferables
       );
     });
