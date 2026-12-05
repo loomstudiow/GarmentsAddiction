@@ -1,0 +1,32 @@
+{
+  "name": "GarmentsAddiction — 3D Apparel Studio",
+  "short_name": "GarmentsAddiction",
+  "description": "Real-time 3D animated apparel mockup studio and video exporter that works offline on mobile and desktop.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111317",
+  "theme_color": "#4258d8",
+  "categories": ["design", "graphics", "productivity"],
+  "icons": [
+    {
+      "src": "./pwa-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./pwa-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

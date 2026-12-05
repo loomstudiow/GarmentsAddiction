@@ -50,12 +50,54 @@ function fastStaticModelsPlugin() {
   };
 }
 
+function offlinePwaManifestPlugin() {
+  return {
+    name: 'offline-pwa-manifest',
+    closeBundle() {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      const swPath = path.join(distDir, 'sw.js');
+      if (!fs.existsSync(swPath)) return;
+
+      const assetsDir = path.join(distDir, 'assets');
+      const builtAssets = fs.existsSync(assetsDir)
+        ? fs.readdirSync(assetsDir).map((name) => `assets/${name}`)
+        : [];
+
+      const coreAssets = [
+        './',
+        'index.html',
+        'manifest.webmanifest',
+        'favicon.svg',
+        'pwa-icon-192.png',
+        'pwa-icon-512.png',
+        'garments/oversized_tee_landing.jpg',
+        'garments/hoodie_landing.jpg',
+        'garments/oversized_tee.png',
+        'garments/oversized_tee_back.png',
+        'garments/hoodie.png',
+        'garments/hoodie_back.png',
+        ...builtAssets
+      ];
+
+      const cacheVersion = `v-${Date.now()}`;
+      let swContent = fs.readFileSync(swPath, 'utf8');
+      swContent = swContent.replace('__GA_CACHE_VERSION__', cacheVersion);
+      swContent = swContent.replace(
+        /\/\*__GA_CORE_ASSETS_START__\*\/[\s\S]*?\/\*__GA_CORE_ASSETS_END__\*\//,
+        JSON.stringify(coreAssets, null, 2)
+      );
+      fs.writeFileSync(swPath, swContent, 'utf8');
+      console.log(`[PWA] Injected ${coreAssets.length} core assets into dist/sw.js (${cacheVersion})`);
+    }
+  };
+}
+
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/GarmentsAddiction/' : '/',
   define: {
     __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString())
   },
-  plugins: [react(), fastStaticModelsPlugin()],
+  plugins: [react(), fastStaticModelsPlugin(), offlinePwaManifestPlugin()],
   server: {
     port: 3000,
     open: false,

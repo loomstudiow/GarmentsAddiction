@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   ArrowRight, Search, X, Sun, Moon, Sparkles, Shirt, Layers, 
-  Play, Video, Check, Film, Camera, Move, Compass
+  Play, Video, Check, Film, Camera, Move, Compass, Download, WifiOff, CheckCircle2, Smartphone
 } from 'lucide-react';
 import { GARMENT_PRODUCTS } from './ProductsCatalogModal';
 import { getAssetUrl } from '../utils/assets';
+import { subscribePwa, getPwaState, promptPwaInstall, triggerOfflineAssetCaching } from '../utils/pwa';
 
 // Garment categories definition
 const CATEGORIES = [
@@ -105,6 +106,12 @@ export function LandingPage({
 }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [pwaState, setPwaState] = useState(() => getPwaState());
+  const [showIosGuide, setShowIosGuide] = useState(false);
+
+  useEffect(() => {
+    return subscribePwa(setPwaState);
+  }, []);
 
   // Filter garments by category and search query
   const filteredGarments = useMemo(() => {
@@ -165,7 +172,34 @@ export function LandingPage({
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            {/* Offline Status / Install App CTA */}
+            {!pwaState.isOnline && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-500">
+                <WifiOff className="size-3.5" />
+                <span className="hidden sm:inline">Offline Mode</span>
+              </span>
+            )}
+
+            {(pwaState.canInstall || (pwaState.isIOS && !pwaState.isStandalone)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (pwaState.canInstall) {
+                    promptPwaInstall();
+                  } else {
+                    setShowIosGuide((v) => !v);
+                  }
+                }}
+                className="h-9 px-3 rounded-xl border border-brand-500/40 bg-brand-500/10 hover:bg-brand-500/20 text-brand-500 dark:text-brand-300 font-bold text-xs flex items-center gap-1.5 transition-all active:scale-95"
+                title="Install GarmentsAddiction for offline mobile & desktop use"
+              >
+                <Download className="size-3.5" />
+                <span className="hidden sm:inline">Install Offline App</span>
+                <span className="sm:hidden">Install</span>
+              </button>
+            )}
+
             {/* Theme Toggle */}
             {onToggleTheme && (
               <button
@@ -245,9 +279,42 @@ export function LandingPage({
                 href="#studio-blanks-grid"
                 className="h-11 px-6 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-gray-800 dark:text-gray-200 font-semibold text-sm flex items-center gap-2 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors"
               >
-                <span>Explore 6 Blanks</span>
+                <span>Explore Blanks</span>
               </a>
+
+              {pwaState.canInstall && (
+                <button
+                  type="button"
+                  onClick={() => promptPwaInstall()}
+                  className="h-11 px-5 rounded-xl border border-brand-500/40 bg-brand-500/10 hover:bg-brand-500/20 text-brand-500 dark:text-brand-300 font-bold text-sm flex items-center gap-2 transition-all active:scale-95"
+                >
+                  <Download className="size-4" />
+                  <span>Install Offline App</span>
+                </button>
+              )}
             </div>
+
+            {showIosGuide && (
+              <div className="mt-4 max-w-md rounded-2xl border border-brand-500/30 bg-brand-500/10 p-3.5 text-xs text-gray-800 dark:text-gray-200 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Smartphone className="size-4 text-brand-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-gray-950 dark:text-white">Install on iPhone / iPad</p>
+                    <p className="text-[11px] text-gray-600 dark:text-gray-300 mt-0.5">
+                      Tap the <strong>Share</strong> icon in Safari, then choose <strong>Add to Home Screen</strong> to use GarmentsAddiction offline anytime.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowIosGuide(false)}
+                  className="text-gray-400 hover:text-white p-0.5"
+                  aria-label="Dismiss iOS install instructions"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
@@ -538,13 +605,30 @@ export function LandingPage({
             <span>Real-Time 3D Apparel Configurator</span>
           </div>
 
-          <div className="flex items-center gap-4 text-[11px] text-gray-400 dark:text-gray-500">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-[11px] text-gray-400 dark:text-gray-500">
             <span className="inline-flex items-center gap-1.5">
               <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
               <span>WebGL 2.0 Engine Active</span>
             </span>
             <span>·</span>
-            <span>60 FPS Hardware Render</span>
+            {pwaState.offlineReady ? (
+              <span className="inline-flex items-center gap-1 text-emerald-500 font-semibold">
+                <CheckCircle2 className="size-3.5" />
+                <span>Offline Ready</span>
+              </span>
+            ) : pwaState.cacheProgress > 0 ? (
+              <span className="inline-flex items-center gap-1 text-brand-400 font-semibold">
+                <span>Caching Offline ({pwaState.cacheProgress}%)</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => triggerOfflineAssetCaching()}
+                className="hover:text-brand-400 transition-colors underline underline-offset-2"
+              >
+                Enable Offline Mode
+              </button>
+            )}
           </div>
         </div>
       </footer>
