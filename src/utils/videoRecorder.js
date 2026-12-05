@@ -1,9 +1,10 @@
 /**
  * CanvasVideoRecorder
- * High-performance hardware video and screen recorder for GarmentsAddiction 3D Studio.
+ * Multi-threaded hardware video and screen recorder for GarmentsAddiction 3D Studio.
  *
- * Supports both ultra-smooth 60 FPS browser tab screen recording via getDisplayMedia
- * and direct hardware-accelerated WebGL canvas stream capture into universal MP4 video.
+ * Uses an independent Web Worker + OffscreenCanvas WebGL2 thread for Direct Canvas exports
+ * so the user can continue editing graphics, colors, and the 3D garment concurrently on the main thread.
+ * Falls back cleanly to direct/screen MediaRecorder capture if OffscreenCanvas Workers are unavailable.
  */
 export class CanvasVideoRecorder {
   constructor(canvasOrSceneManager) {
@@ -22,13 +23,15 @@ export class CanvasVideoRecorder {
     this.stopTimeout = null;
     this.safetyFinalizeTimeout = null;
     this._finalizePromise = null;
+    this._onStopExtra = null;
     this.activeStream = null;
+    this.activeWorker = null;
     this.isScreenCapture = false;
   }
 
   /**
    * Selects the highest quality supported MIME type for video recording.
-   * Universal MP4 container with H.264/AVC hardware acceleration is prioritized.
+   * Hardware-accelerated H.264/AVC and fast VP8 are prioritized before VP9.
    */
   static getSupportedMimeType(preferredFormat = 'mp4') {
     if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
@@ -36,9 +39,9 @@ export class CanvasVideoRecorder {
     }
 
     const mp4Candidates = [
-      'video/mp4;codecs=avc1.42E01E', // Baseline profile (hardware-accelerated, universally smooth playback)
-      'video/mp4;codecs=avc1.4D401F', // Main profile
-      'video/mp4;codecs=avc1.640028', // High profile
+      'video/mp4;codecs=avc1.42E01E',
+      'video/mp4;codecs=avc1.4D401F',
+      'video/mp4;codecs=avc1.640028',
       'video/mp4;codecs=avc1',
       'video/mp4;codecs=h264',
       'video/mp4'
@@ -60,110 +63,26 @@ export class CanvasVideoRecorder {
     return '';
   }
 
+  static getTargetDimensions(format, sceneWidth, sceneHeight) {
+    if (format === 'mobile') return { width: 720, height: 1280 };
+    if (format === 'square') return { width: 720, height: 720 };
+    if (format === 'desktop') return { width: 1280, height: 720 };
+    return {
+      width: (Math.floor(sceneWidth || 1280) & ~1) || 720,
+      height: (Math.floor(sceneHeight || 720) & ~1) || 720
+    };
+  }
+
   /**
-   * Starts recording the 3D studio with silky-smooth 60 FPS motion.
-   * Prioritizes native browser screen recording (getDisplayMedia) for 100% smooth capture.
-   * @param {Object} options
-   * @param {number} options.fps - Frame rate (30 or 60)
-   * @param {number} options.durationSeconds - Duration in seconds (1 to 30)
-   * @param {'mobile' | 'desktop' | 'square'} options.format - Video aspect ratio
-   * @param {'current' | 'showcase360'} options.motion - Motion mode
-   * @param {'screen' | 'canvas'} options.source - 'screen' for ultra-smooth screen capture, 'canvas' for direct WebGL
-   * @param {'mp4'} options.preferredFormat - Preferred video format
-   * @param {string} options.backgroundColor - Studio background color
-   * @param {HTMLElement} options.cropElement - Element to crop screen recording to (Region Capture)
-   * @param {Function} onProgress - Callback (pct: number, elapsedSec: number)
+   * Records a MediaStream using a unified MediaRecorder lifecycle.
    */
-  async startRecording(
-    {
-      fps = 60,
-      durationSeconds = 5,
-      format = 'desktop',
-      motion = 'current',
-      source = 'screen',
-      preferredFormat = 'mp4',
-      backgroundColor = null,
-      cropElement = null
-    } = {},
-    onProgress = () => {}
+  _recordStream(
+    stream,
+    { durationSeconds, format, preferredFormat, isScreen, useManualProgress = true, onProgress, onCleanup }
   ) {
-    if (!this.canvas && !this.sceneManager) {
-      throw new Error('Canvas or 3D scene is not available for video recording.');
-    }
-
-    const targetFps = Number(fps) || 60;
-    let stream = null;
-    let isScreen = false;
-
-    // 1. Screen Recording via getDisplayMedia for silky-smooth 60 FPS capture
-    if (source === 'screen' && typeof navigator !== 'undefined' && navigator.mediaDevices?.getDisplayMedia) {
-      try {
-        stream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            displaySurface: 'browser',
-            frameRate: { ideal: targetFps, max: 60 },
-            cursor: 'never'
-          },
-          audio: false,
-          preferCurrentTab: true,
-          selfBrowserSurface: 'include'
-        });
-        isScreen = true;
-
-        // If Region Capture is supported (Chrome 104+), crop screen capture directly to 3D studio viewport
-        const [videoTrack] = stream.getVideoTracks();
-        const targetCropEl = cropElement || (this.sceneManager && this.sceneManager.container) || this.canvas;
-        if (window.CropTarget && typeof CropTarget.fromElement === 'function' && videoTrack && typeof videoTrack.cropTo === 'function' && targetCropEl) {
-          try {
-            const cropTarget = await CropTarget.fromElement(targetCropEl);
-            await videoTrack.cropTo(cropTarget);
-          } catch (cropErr) {
-            // Region crop fallback - continues with full tab stream smoothly
-          }
-        }
-      } catch (err) {
-        if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
-          throw new Error('Screen recording permission was cancelled. You can grant permission or switch to Direct Canvas mode.');
-        }
-        console.warn('Screen recording displayMedia failed, attempting direct canvas stream:', err);
-      }
-    }
-
-    // 2. Initialize SceneManager video session BEFORE binding Direct Canvas stream
-    // so captureStream binds to the standardized HD canvas dimensions (1280x720 / 720x1280 / 720x720)
-    if (this.sceneManager && this.sceneManager.startVideoRecording) {
-      this.sceneManager.startVideoRecording({
-        fps: targetFps,
-        durationSeconds,
-        format,
-        motion,
-        backgroundColor,
-        isScreenSource: isScreen
-      });
-    }
-
-    // 3. Direct Canvas stream fallback (after canvas resize so stream dimensions match)
-    if (!stream) {
-      const captureCanvas = (this.sceneManager && this.sceneManager.recordingCanvas)
-        ? this.sceneManager.recordingCanvas
-        : this.canvas;
-
-      if (captureCanvas && captureCanvas.captureStream) {
-        stream = captureCanvas.captureStream(targetFps);
-      }
-    }
-
-    if (!stream) {
-      if (this.sceneManager && this.sceneManager.stopVideoRecording) {
-        this.sceneManager.stopVideoRecording();
-      }
-      throw new Error('Browser does not support canvas or screen video capture.');
-    }
-
     this.activeStream = stream;
     this.isScreenCapture = isScreen;
 
-    // Listen to native "Stop sharing" event from browser banner to stop cleanly
     const [streamTrack] = stream.getVideoTracks();
     if (streamTrack) {
       streamTrack.addEventListener('ended', () => {
@@ -173,7 +92,6 @@ export class CanvasVideoRecorder {
 
     return new Promise((resolve, reject) => {
       try {
-        // Uniform 4 Mbps bitrate ensures identical crisp 720p HD quality and fast hardware encoding across all devices
         const bitrate = 4000000;
         const selectedMime = CanvasVideoRecorder.getSupportedMimeType(preferredFormat);
         const options = selectedMime
@@ -183,24 +101,24 @@ export class CanvasVideoRecorder {
         this.recordedChunks = [];
         this.mediaRecorder = new MediaRecorder(stream, options);
 
-        // Keep display awake during recording
         let screenWakeLock = null;
         if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
-          navigator.wakeLock.request('screen')
-            .then((lock) => { screenWakeLock = lock; })
+          navigator.wakeLock
+            .request('screen')
+            .then((lock) => {
+              screenWakeLock = lock;
+            })
             .catch(() => {});
         }
 
         const cleanup = () => {
           this.isRecording = false;
+          this._onStopExtra = null;
           if (this.activeStream) {
             try {
               this.activeStream.getTracks().forEach((t) => t.stop());
             } catch (e) {}
             this.activeStream = null;
-          }
-          if (this.sceneManager) {
-            this.sceneManager.onRecordingFrame = null;
           }
           if (screenWakeLock) {
             screenWakeLock.release().catch(() => {});
@@ -218,9 +136,7 @@ export class CanvasVideoRecorder {
             clearTimeout(this.safetyFinalizeTimeout);
             this.safetyFinalizeTimeout = null;
           }
-          if (this.sceneManager && this.sceneManager.stopVideoRecording) {
-            this.sceneManager.stopVideoRecording();
-          }
+          if (onCleanup) onCleanup();
         };
 
         let isFinalized = false;
@@ -262,25 +178,24 @@ export class CanvasVideoRecorder {
         const totalDurationMs = Math.max(1000, durationSeconds * 1000);
         const startTime = performance.now();
 
-        // High-precision smooth progress updates
-        this.progressTimer = setInterval(() => {
-          if (!this.isRecording) {
-            clearInterval(this.progressTimer);
-            return;
-          }
-          const elapsedMs = performance.now() - startTime;
-          const pct = Math.min(99, Math.round((elapsedMs / totalDurationMs) * 100));
-          const sec = Math.min(durationSeconds, +(elapsedMs / 1000).toFixed(1));
-          onProgress(pct, sec);
-        }, 50);
+        if (useManualProgress) {
+          this.progressTimer = setInterval(() => {
+            if (!this.isRecording) {
+              clearInterval(this.progressTimer);
+              return;
+            }
+            const elapsedMs = performance.now() - startTime;
+            const pct = Math.min(99, Math.round((elapsedMs / totalDurationMs) * 100));
+            const sec = Math.min(durationSeconds, +(elapsedMs / 1000).toFixed(1));
+            onProgress(pct, sec);
+          }, 50);
 
-        // Start recording with 1s GOP chunks so mobile RAM stays steady and final download flushes fast
+          this.stopTimeout = setTimeout(() => {
+            this.stopEarly();
+          }, totalDurationMs);
+        }
+
         this.mediaRecorder.start(1000);
-
-        // Conclude recording after specified duration
-        this.stopTimeout = setTimeout(() => {
-          this.stopEarly();
-        }, totalDurationMs);
       } catch (err) {
         this.isRecording = false;
         if (this.activeStream) {
@@ -289,10 +204,250 @@ export class CanvasVideoRecorder {
           } catch (e) {}
           this.activeStream = null;
         }
+        if (onCleanup) onCleanup();
+        reject(err);
+      }
+    });
+  }
+
+  /**
+   * Independent Web Worker + OffscreenCanvas export path.
+   * Renders the exported video in a completely separate thread so main UI & live 3D Studio editing stay 100% responsive.
+   */
+  async _startWorkerExport({ fps, durationSeconds, format, motion, preferredFormat, onProgress }) {
+    const snapshot = await this.sceneManager.getExportSnapshot();
+    const { width, height } = CanvasVideoRecorder.getTargetDimensions(format, snapshot.width, snapshot.height);
+
+    const hiddenCanvas = document.createElement('canvas');
+    hiddenCanvas.width = width;
+    hiddenCanvas.height = height;
+
+    const bitmapCtx = hiddenCanvas.getContext('bitmaprenderer');
+    const ctx2d = bitmapCtx ? null : hiddenCanvas.getContext('2d');
+    if (!bitmapCtx && !ctx2d) {
+      if (snapshot.designBitmap) snapshot.designBitmap.close();
+      if (snapshot.customBgBitmap) snapshot.customBgBitmap.close();
+      throw new Error('Could not create offscreen transfer canvas context.');
+    }
+
+    const drawBitmap = (bitmap) => {
+      if (!bitmap) return;
+      if (bitmapCtx) {
+        bitmapCtx.transferFromImageBitmap(bitmap);
+      } else if (ctx2d) {
+        ctx2d.drawImage(bitmap, 0, 0, width, height);
+        bitmap.close();
+      }
+    };
+
+    const worker = new Worker(new URL('../workers/videoExportWorker.js', import.meta.url), { type: 'module' });
+    this.activeWorker = worker;
+
+    const terminateWorker = () => {
+      if (this.activeWorker) {
+        try {
+          this.activeWorker.postMessage({ type: 'STOP' });
+        } catch (e) {}
+        try {
+          this.activeWorker.terminate();
+        } catch (e) {}
+        this.activeWorker = null;
+      }
+    };
+
+    // Wait for Worker WebGL2 scene & garment model to initialize before starting MediaRecorder clock
+    await new Promise((resolve, reject) => {
+      const initTimeout = setTimeout(() => {
+        terminateWorker();
+        reject(new Error('Background worker initialization timed out'));
+      }, 15000);
+
+      worker.onmessage = (e) => {
+        const msg = e.data || {};
+        if (msg.type === 'READY') {
+          clearTimeout(initTimeout);
+          if (msg.bitmap) drawBitmap(msg.bitmap);
+          resolve();
+        } else if (msg.type === 'ERROR') {
+          clearTimeout(initTimeout);
+          terminateWorker();
+          reject(new Error(msg.error || 'Background worker error'));
+        }
+      };
+
+      worker.onerror = (err) => {
+        clearTimeout(initTimeout);
+        terminateWorker();
+        reject(new Error(err?.message || 'Worker execution error'));
+      };
+
+      const transferables = [snapshot.designBitmap, snapshot.customBgBitmap].filter(Boolean);
+      worker.postMessage(
+        { type: 'INIT', snapshot, width, height, fps, durationSeconds, motion },
+        transferables
+      );
+    });
+
+    const stream = hiddenCanvas.captureStream(fps);
+    this._onStopExtra = () => {
+      terminateWorker();
+    };
+
+    worker.onmessage = (e) => {
+      const msg = e.data || {};
+      if (msg.type === 'FRAME') {
+        if (msg.bitmap) drawBitmap(msg.bitmap);
+        if (typeof msg.progress === 'number') {
+          onProgress(msg.progress, msg.elapsedSec || 0);
+        }
+      } else if (msg.type === 'COMPLETE') {
+        this.stopEarly();
+      } else if (msg.type === 'ERROR') {
+        console.warn('Worker export runtime error:', msg.error);
+        this.stopEarly();
+      }
+    };
+
+    const recordPromise = this._recordStream(stream, {
+      durationSeconds,
+      format,
+      preferredFormat,
+      isScreen: false,
+      useManualProgress: false,
+      onProgress,
+      onCleanup: terminateWorker
+    });
+
+    // Safety hard-stop timer slightly past duration in case worker loop pauses
+    this.stopTimeout = setTimeout(() => {
+      this.stopEarly();
+    }, Math.max(1000, durationSeconds * 1000) + 500);
+
+    worker.postMessage({ type: 'START' });
+    return recordPromise;
+  }
+
+  /**
+   * Starts recording the 3D studio.
+   * For Direct Canvas exports, automatically spawns an independent Web Worker thread so editing continues freely.
+   */
+  async startRecording(
+    {
+      fps = 30,
+      durationSeconds = 5,
+      format = 'desktop',
+      motion = 'current',
+      source = 'canvas',
+      preferredFormat = 'mp4',
+      backgroundColor = null,
+      cropElement = null
+    } = {},
+    onProgress = () => {}
+  ) {
+    if (!this.canvas && !this.sceneManager) {
+      throw new Error('Canvas or 3D scene is not available for video recording.');
+    }
+
+    const targetFps = Number(fps) || 30;
+    let stream = null;
+    let isScreen = false;
+
+    // 1. Independent Worker Thread Path for Direct Canvas (allows concurrent editing without blocking!)
+    const supportsWorkerExport =
+      source === 'canvas' &&
+      typeof Worker !== 'undefined' &&
+      typeof OffscreenCanvas !== 'undefined' &&
+      typeof createImageBitmap === 'function' &&
+      this.sceneManager &&
+      typeof this.sceneManager.getExportSnapshot === 'function';
+
+    if (supportsWorkerExport) {
+      try {
+        return await this._startWorkerExport({
+          fps: targetFps,
+          durationSeconds,
+          format,
+          motion,
+          preferredFormat,
+          onProgress
+        });
+      } catch (workerErr) {
+        console.warn('Independent worker video export unavailable, falling back to main canvas stream:', workerErr);
+      }
+    }
+
+    // 2. Screen Recording via getDisplayMedia (if explicitly chosen)
+    if (source === 'screen' && typeof navigator !== 'undefined' && navigator.mediaDevices?.getDisplayMedia) {
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: 'browser',
+            frameRate: { ideal: targetFps, max: 60 },
+            cursor: 'never'
+          },
+          audio: false,
+          preferCurrentTab: true,
+          selfBrowserSurface: 'include'
+        });
+        isScreen = true;
+
+        const [videoTrack] = stream.getVideoTracks();
+        const targetCropEl = cropElement || (this.sceneManager && this.sceneManager.container) || this.canvas;
+        if (window.CropTarget && typeof CropTarget.fromElement === 'function' && videoTrack && typeof videoTrack.cropTo === 'function' && targetCropEl) {
+          try {
+            const cropTarget = await CropTarget.fromElement(targetCropEl);
+            await videoTrack.cropTo(cropTarget);
+          } catch (cropErr) {}
+        }
+      } catch (err) {
+        if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
+          throw new Error('Screen recording permission was cancelled. You can grant permission or switch to Direct Canvas mode.');
+        }
+        console.warn('Screen recording displayMedia failed, attempting direct canvas stream:', err);
+      }
+    }
+
+    // 3. Fallback Main-Canvas Path
+    if (this.sceneManager && this.sceneManager.startVideoRecording) {
+      this.sceneManager.startVideoRecording({
+        fps: targetFps,
+        durationSeconds,
+        format,
+        motion,
+        backgroundColor,
+        isScreenSource: isScreen
+      });
+    }
+
+    if (!stream) {
+      const captureCanvas =
+        this.sceneManager && this.sceneManager.recordingCanvas
+          ? this.sceneManager.recordingCanvas
+          : this.canvas;
+
+      if (captureCanvas && captureCanvas.captureStream) {
+        stream = captureCanvas.captureStream(targetFps);
+      }
+    }
+
+    if (!stream) {
+      if (this.sceneManager && this.sceneManager.stopVideoRecording) {
+        this.sceneManager.stopVideoRecording();
+      }
+      throw new Error('Browser does not support canvas or screen video capture.');
+    }
+
+    return this._recordStream(stream, {
+      durationSeconds,
+      format,
+      preferredFormat,
+      isScreen,
+      useManualProgress: true,
+      onProgress,
+      onCleanup: () => {
         if (this.sceneManager && this.sceneManager.stopVideoRecording) {
           this.sceneManager.stopVideoRecording();
         }
-        reject(err);
       }
     });
   }
@@ -308,6 +463,11 @@ export class CanvasVideoRecorder {
       if (this.stopTimeout) {
         clearTimeout(this.stopTimeout);
         this.stopTimeout = null;
+      }
+      if (this._onStopExtra) {
+        try {
+          this._onStopExtra();
+        } catch (e) {}
       }
       if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
         try {

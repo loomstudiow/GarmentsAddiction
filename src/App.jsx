@@ -1132,7 +1132,7 @@ export default function App() {
         onCameraChange={handleCameraChange}
       />
 
-      {/* Right Floating Export Panel (Zero option of Design Studio while exporting) */}
+      {/* Right Floating Export Panel (Background Worker lets you keep editing while exporting) */}
       <ExportPanel
         isOpen={rightDrawerMode === 'export'}
         onClose={() => setRightDrawerMode(null)}
@@ -1143,23 +1143,19 @@ export default function App() {
         setAsyncExportState={setAsyncExportState}
       />
 
-      {/* Prominent Video Export Loader Overlay */}
+      {/* Non-Blocking Background Video Export Progress Pill (Studio Editing Remains 100% Unlocked) */}
       {asyncExportState.isRecording && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-md px-4 animate-fadeIn select-none">
-          <div className="relative w-full max-w-sm rounded-3xl bg-gray-900/95 dark:bg-[#12141a]/95 border border-white/10 p-6 sm:p-7 shadow-2xl text-center text-white flex flex-col items-center">
-            
-            {/* Glowing Backdrop Aura */}
-            <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-brand-500/25 rounded-full blur-3xl pointer-events-none" />
-
-            {/* Circular Progress & Spinner */}
-            <div className="relative size-24 mb-5 flex items-center justify-center">
+        <div className="fixed top-16 sm:top-20 right-3 sm:right-6 z-40 w-[260px] sm:w-[290px] rounded-2xl bg-gray-950/92 dark:bg-[#12141a]/95 border border-brand-500/40 p-3.5 shadow-2xl backdrop-blur-md text-white animate-fadeIn select-none">
+          <div className="flex items-center gap-3">
+            {/* Circular Progress Indicator */}
+            <div className="relative size-12 shrink-0 flex items-center justify-center">
               <svg className="size-full -rotate-90" viewBox="0 0 100 100">
                 <circle
                   cx="50"
                   cy="50"
                   r="42"
-                  className="stroke-white/10"
-                  strokeWidth="7"
+                  className="stroke-white/15"
+                  strokeWidth="8"
                   fill="none"
                 />
                 <circle
@@ -1167,44 +1163,33 @@ export default function App() {
                   cy="50"
                   r="42"
                   className="stroke-brand-500 transition-all duration-200 ease-out"
-                  strokeWidth="7"
+                  strokeWidth="8"
                   strokeDasharray={264}
                   strokeDashoffset={264 - (264 * Math.min(100, Math.max(0, asyncExportState.progress || 0))) / 100}
                   strokeLinecap="round"
                   fill="none"
                 />
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-xl font-black tracking-tight">{Math.round(asyncExportState.progress || 0)}%</span>
-                <span className="text-[10px] text-gray-400 font-mono">
-                  {asyncExportState.elapsedSec.toFixed(1)}s
-                </span>
-              </div>
-            </div>
-
-            {/* Title & Dynamic Status */}
-            <h3 className="text-lg font-black text-white mb-1 flex items-center gap-2">
-              <Film className="size-5 text-brand-400 animate-pulse" />
-              <span>Exporting 3D Video</span>
-            </h3>
-
-            <p className="text-xs text-gray-400 max-w-xs mb-5 font-medium leading-relaxed">
-              {asyncExportState.progress < 25
-                ? 'Initializing 3D studio capture stream...'
-                : asyncExportState.progress < 85
-                ? 'Rendering high-fidelity frames & encoding...'
-                : 'Assembling smooth MP4 video container...'}
-            </p>
-
-            {/* Time progress bar */}
-            <div className="w-full bg-white/5 border border-white/10 rounded-2xl p-3 mb-5 flex items-center justify-between text-xs font-mono">
-              <span className="text-gray-400">Duration:</span>
-              <span className="text-white font-bold">
-                {asyncExportState.elapsedSec.toFixed(1)}s / {asyncExportState.duration}s
+              <span className="absolute text-[11px] font-black tracking-tight">
+                {Math.round(asyncExportState.progress || 0)}%
               </span>
             </div>
 
-            {/* Action button */}
+            {/* Info & Live Elapsed Counter */}
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
+                <Film className="size-3.5 text-brand-400 animate-pulse shrink-0" />
+                <span className="truncate">Exporting Video</span>
+              </div>
+              <div className="text-[10px] text-emerald-400 font-semibold mt-0.5 truncate">
+                Separate thread • Edit freely
+              </div>
+              <div className="text-[10px] font-mono text-gray-400 mt-0.5">
+                {asyncExportState.elapsedSec.toFixed(1)}s / {asyncExportState.duration}s
+              </div>
+            </div>
+
+            {/* Stop Early Button */}
             <button
               type="button"
               onClick={() => {
@@ -1212,10 +1197,10 @@ export default function App() {
                   window.__ACTIVE_VIDEO_RECORDER__.stopEarly();
                 }
               }}
-              className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-red-500/20 hover:border-red-500/40 border border-white/10 text-xs font-bold text-gray-300 hover:text-red-400 flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm"
+              className="shrink-0 p-2 rounded-xl bg-red-500/20 hover:bg-red-500/35 border border-red-500/40 text-red-400 hover:text-red-300 transition-all active:scale-95"
+              title="Finish & Download Early"
             >
               <StopCircle className="size-4" />
-              <span>Finish & Download Video</span>
             </button>
           </div>
         </div>

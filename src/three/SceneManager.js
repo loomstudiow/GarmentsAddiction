@@ -9,150 +9,14 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { CanvasDesignManager } from './CanvasDesignManager';
 import { ApparelMeshBuilder } from './ApparelMesh';
 import { getAssetUrl } from '../utils/assets';
+import { getDarkenedInsideColor, applyInsideFabricShader, createStudioLights } from './fabricShader';
+
+export { getDarkenedInsideColor };
 
 if (typeof window !== 'undefined') {
   window.__THREE__ = THREE;
   // Enable Three.js in-memory cache for consistent, fast asset & texture reuse across devices
   THREE.Cache.enabled = true;
-}
-
-/**
- * Calculates a slightly darker shade for the inside of garments.
- * Multiplying in linear RGB by 0.72 preserves the exact hue and chroma
- * of any chosen garment color while rendering an authentic interior shadow/lining.
- */
-export function getDarkenedInsideColor(baseColor, factor = 0.72) {
-  let c;
-  try {
-    c = baseColor instanceof THREE.Color ? baseColor.clone() : new THREE.Color(baseColor || '#ffffff');
-  } catch (e) {
-    c = new THREE.Color(0xffffff);
-  }
-  c.multiplyScalar(factor);
-  return c;
-}
-
-/**
- * Inside Fabric Custom Shader Hook
- * Ensures external design prints / decals are strictly rendered on the FRONT faces,
- * while the interior of the shirt is always solid, clean garment fabric color.
- * Eliminates see-through bleed and mirrored reflections inside the collar/hem.
- */
-function applyInsideFabricShader(material, getInsideColor, getAcidWashIntensity, fabricMicroNormalMap = null, isFlippedFacing = true) {
-  material.customProgramCacheKey = () => `inside-fabric-shader-v13-${isFlippedFacing ? 'flip' : 'norm'}`;
-  material.onBeforeCompile = (shader) => {
-    const rawInsideColor = typeof getInsideColor === 'function' ? getInsideColor() : getInsideColor;
-    shader.uniforms.uInsideColor = { value: getDarkenedInsideColor(rawInsideColor || '#ffffff') };
-    shader.uniforms.uAcidWash = { value: 0.0 };
-    shader.uniforms.uKnitProgress = { value: 1.0 };
-    shader.uniforms.uKnitTime = { value: 0.0 };
-    shader.uniforms.uFabricMicroNormalMap = { value: fabricMicroNormalMap };
-    shader.uniforms.uFabricMicroRepeat = { value: new THREE.Vector2(110.0, 110.0) };
-    shader.uniforms.uFabricMicroScale = { value: 0.45 };
-    shader.uniforms.uHasFabricMicroNormal = { value: fabricMicroNormalMap ? 1.0 : 0.0 };
-
-    shader.fragmentShader = `
-      uniform vec3 uInsideColor;
-      uniform float uAcidWash;
-      uniform float uKnitProgress;
-      uniform float uKnitTime;
-      uniform sampler2D uFabricMicroNormalMap;
-      uniform vec2 uFabricMicroRepeat;
-      uniform float uFabricMicroScale;
-      uniform float uHasFabricMicroNormal;
-    ` + shader.fragmentShader;
-
-    const exteriorCheck = isFlippedFacing ? '!gl_FrontFacing' : 'gl_FrontFacing';
-    const interiorCheck = isFlippedFacing ? 'gl_FrontFacing' : '!gl_FrontFacing';
-
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      `
-      #ifdef USE_MAP
-        float knitCoordY = vMapUv.y;
-      #elif defined( USE_UV )
-        float knitCoordY = vUv.y;
-      #else
-        float knitCoordY = 1.0;
-      #endif
-
-      if (uKnitProgress < 0.999) {
-        if (knitCoordY > uKnitProgress) {
-          discard;
-        }
-      }
-
-      #ifdef USE_MAP
-        if (${exteriorCheck}) {
-          // Exterior fabric: render texture map and graphics
-          vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-          #ifdef DECODE_VIDEO_TEXTURE
-            sampledDiffuseColor = vec4( mix( pow( sampledDiffuseColor.rgb * 0.9478672986 + vec3( 0.0521327014 ), vec3( 2.4 ) ), sampledDiffuseColor.rgb * 0.0773993808, vec3( lessThanEqual( sampledDiffuseColor.rgb, vec3( 0.04045 ) ) ) ), sampledDiffuseColor.w );
-          #endif
-
-          // Apply procedural Acid Wash vintage distress if enabled
-          if (uAcidWash > 0.01) {
-            float noise = fract(sin(dot(vMapUv * 80.0, vec2(12.9898, 78.233))) * 43758.5453);
-            float blotch = sin(vMapUv.x * 25.0) * cos(vMapUv.y * 25.0) * 0.5 + 0.5;
-            float wash = mix(noise, blotch, 0.65);
-            vec3 washedColor = mix(sampledDiffuseColor.rgb, vec3(0.85), wash * 0.35 * uAcidWash);
-            sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, washedColor, uAcidWash);
-          }
-
-          // Active weaving yarn thread line at knitting growth frontier
-          if (uKnitProgress < 0.999) {
-            float distEdge = uKnitProgress - knitCoordY;
-            if (distEdge < 0.035) {
-              float threadWeave = sin(vMapUv.x * 380.0 + uKnitTime * 14.0) * 0.5 + 0.5;
-              vec3 yarnPulse = mix(vec3(0.92, 0.96, 1.0), vec3(0.40, 0.65, 1.0), threadWeave);
-              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, yarnPulse, 0.85);
-            }
-          }
-
-          // Direct diffuse assignment ensures graphic colors are never modulated or tinted by garment color
-          diffuseColor = sampledDiffuseColor;
-        } else {
-          // Pure, pristine interior lining: strictly solid fabric color, zero bleed-through
-          diffuseColor.rgb = uInsideColor;
-        }
-      #else
-        if (${interiorCheck}) {
-          diffuseColor.rgb = uInsideColor;
-        } else if (uKnitProgress < 0.999) {
-          float distEdge = uKnitProgress - knitCoordY;
-          if (distEdge < 0.035) {
-            #ifdef USE_UV
-              float threadWeave = sin(vUv.x * 380.0 + uKnitTime * 14.0) * 0.5 + 0.5;
-            #else
-              float threadWeave = sin(uKnitTime * 14.0) * 0.5 + 0.5;
-            #endif
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.8, 1.0), threadWeave * 0.85);
-          }
-        }
-      #endif
-      `
-    );
-
-    const normalChunk = THREE.ShaderChunk.normal_fragment_maps;
-    const modifiedNormalChunk = normalChunk.replace(
-      'normal = normalize( tbn * mapN );',
-      `
-      if (uHasFabricMicroNormal > 0.5) {
-        vec3 microN = texture2D( uFabricMicroNormalMap, vNormalMapUv * uFabricMicroRepeat ).xyz * 2.0 - 1.0;
-        microN.xy *= uFabricMicroScale;
-        mapN = normalize(vec3(mapN.xy + microN.xy, mapN.z * microN.z));
-      }
-      normal = normalize( tbn * mapN );
-      `
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_maps>',
-      modifiedNormalChunk
-    );
-
-    // Full PBR lighting applies naturally to both exterior and interior linings
-    material.userData.shader = shader;
-  };
 }
 
 
@@ -1356,68 +1220,8 @@ export class SceneManager {
   setupLighting(preset = 'studio') {
     this.backdropMode = preset;
     Object.values(this.lights).forEach((l) => this.scene.remove(l));
-    this.lights = {};
-
-    // Calibrated studio lighting rig for photorealistic fabric fidelity across all garment colors
-    // Key light - crisp directional illumination from front-left
-    const keyIntensity = preset === 'light' ? 1.35 : (preset === 'custom' ? 1.40 : 1.45);
-    const keyLight = new THREE.DirectionalLight(0xffffff, keyIntensity);
-    keyLight.position.set(-4, 7.5, 14);
-    this.scene.add(keyLight);
-    this.lights.key = keyLight;
-
-    // Soft fill light opposite the key light (front-right) to soften shadow contrast
-    const fillLight = new THREE.DirectionalLight(0xf0f4ff, 1.05);
-    fillLight.position.set(6, 4, 12);
-    this.scene.add(fillLight);
-    this.lights.fill = fillLight;
-
-    // Cool rim light positioned directly behind the shirt to sculpt silhouette and drape
     const coolRimIntensity = (this.blackPreset && this.blackPreset.rimIntensity !== undefined) ? this.blackPreset.rimIntensity : 2.5;
-    const rimLight = new THREE.DirectionalLight(0x9db0ff, coolRimIntensity);
-    rimLight.position.set(0, 6.5, -12);
-    this.scene.add(rimLight);
-    this.lights.rim = rimLight;
-
-    // Lateral rim lights for shoulder and sleeve drape separation (consistent across all devices)
-    const rightSideRim = new THREE.DirectionalLight(0x9db0ff, 1.20);
-    rightSideRim.position.set(10, 6, -8);
-    this.scene.add(rightSideRim);
-    this.lights.sideRim = rightSideRim;
-
-    const leftSideRim = new THREE.DirectionalLight(0x9db0ff, 1.20);
-    leftSideRim.position.set(-10, 6, -8);
-    this.scene.add(leftSideRim);
-    this.lights.leftSideRim = leftSideRim;
-
-    // Back Key light - ensures back of garment is equally well-lit during 360 turntable
-    const backKeyLight = new THREE.DirectionalLight(0xffffff, 1.25);
-    backKeyLight.position.set(-4, 7.5, -14);
-    this.scene.add(backKeyLight);
-    this.lights.backKey = backKeyLight;
-
-    // Dedicated Front Graphic Light - keeps chest prints bright, vivid, and pop
-    const frontGraphicLight = new THREE.DirectionalLight(0xffffff, 0.55);
-    frontGraphicLight.position.set(0, 1.5, 14);
-    this.scene.add(frontGraphicLight);
-    this.lights.frontGraphic = frontGraphicLight;
-
-    // Dedicated Back Graphic Light - keeps back prints bright and clear when rotated
-    const backGraphicLight = new THREE.DirectionalLight(0xffffff, 0.55);
-    backGraphicLight.position.set(0, 1.5, -14);
-    this.scene.add(backGraphicLight);
-    this.lights.backGraphic = backGraphicLight;
-
-    // Balanced Hemisphere Light: provides soft ground bounce reflection
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcdd6e4, 0.75);
-    this.scene.add(hemiLight);
-    this.lights.hemi = hemiLight;
-
-    // Soft ambient fill
-    const ambIntensity = preset === 'light' ? 0.35 : (preset === 'custom' ? 0.38 : 0.40);
-    const ambLight = new THREE.AmbientLight(0xffffff, ambIntensity);
-    this.scene.add(ambLight);
-    this.lights.amb = ambLight;
+    this.lights = createStudioLights(this.scene, preset, coolRimIntensity);
 
     // Apply custom background image texture if custom mode is selected
     if (preset === 'custom' && this.customBgTexture) {
@@ -3521,6 +3325,77 @@ export class SceneManager {
   }
 
 
+
+  /**
+   * Captures an immutable snapshot of the active 3D garment, baked graphics canvas,
+   * material properties, lighting mode, and camera framing so background video export
+   * runs in a completely independent thread while the user continues editing.
+   */
+  async getExportSnapshot() {
+    if (this.designManager?.flush) {
+      this.designManager.flush();
+    }
+
+    const activeRoot = this.getActiveGarmentRoot();
+    const matPreset = this.getMaterialPresetForColor(this.garmentColor || '#ffffff');
+    const resolveAbsUrl = (path) => {
+      const rel = getAssetUrl(path);
+      return typeof window !== 'undefined' ? new URL(rel, window.location.href).href : rel;
+    };
+
+    let designBitmap = null;
+    if (this.designManager?.canvas && typeof createImageBitmap === 'function') {
+      designBitmap = await createImageBitmap(this.designManager.canvas);
+    }
+
+    let customBgBitmap = null;
+    const activeCustomTex = this.customBackgroundTexture || this.customBgTexture;
+    if (this.backdropMode === 'custom' && activeCustomTex?.image && typeof createImageBitmap === 'function') {
+      try {
+        customBgBitmap = await createImageBitmap(activeCustomTex.image);
+      } catch (e) {}
+    }
+
+    return {
+      garmentType: this.garmentType || 'oversized_tee',
+      garmentColor: this.garmentColor || '#ffffff',
+      backdropMode: this.backdropMode || 'dark',
+      animationMode: this.animationMode || 'static',
+      walkSpeed: this.walkSpeed || 1.0,
+      turntableSpeed: this.turntableSpeed || 0.8,
+      acidWashIntensity: this.acidWashIntensity || 0.0,
+      rimIntensity: (this.blackPreset && this.blackPreset.rimIntensity !== undefined) ? this.blackPreset.rimIntensity : 2.5,
+      materialProps: {
+        color: matPreset.color,
+        sheenColor: matPreset.sheenColor,
+        roughness: matPreset.roughness,
+        sheen: matPreset.sheen,
+        sheenRoughness: matPreset.sheenRoughness,
+        normalScale: matPreset.normalScale,
+        aoMapIntensity: matPreset.aoMapIntensity,
+        specularIntensity: matPreset.specularIntensity
+      },
+      cameraPosition: this.camera ? this.camera.position.toArray() : [0, 0.75, 14.2],
+      cameraTarget: this.controls ? this.controls.target.toArray() : [0, 0.75, 0],
+      cameraAnimationMode: this.cameraAnimationMode || 'none',
+      cameraAngle: this.cameraAngle || 0,
+      cameraZoomTime: this.cameraZoomTime || 0,
+      baseAngle: activeRoot?.rotation.y || 0,
+      width: this.width,
+      height: this.height,
+      designBitmap,
+      customBgBitmap,
+      assetUrls: {
+        tshirtGltf: resolveAbsUrl('/models/tshirt-sizingtest.gltf'),
+        hoodieGlb: resolveAbsUrl('/models/garmentsaddiction_hoodie.glb'),
+        normalDetails: resolveAbsUrl('/models/normaldetailsv2.jpg'),
+        fabricMicroNormal: resolveAbsUrl('/models/NormalFabric.png'),
+        aoOutside: resolveAbsUrl('/models/ao_tshirt_outside.jpg'),
+        hoodieNormal: resolveAbsUrl('/models/hoodie_normal.jpg'),
+        studioHdr: resolveAbsUrl('/models/studio_env.hdr')
+      }
+    };
+  }
 
   startVideoRecording({
     fps = 30,

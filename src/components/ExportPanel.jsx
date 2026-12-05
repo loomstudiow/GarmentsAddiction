@@ -973,7 +973,7 @@ export function ExportPanel({
                 <div className="flex items-center justify-between text-xs font-bold text-brand-700 dark:text-brand-300">
                   <span className="flex items-center gap-1.5">
                     <Loader2 className="size-3.5 animate-spin" />
-                    Recording {videoFps} FPS Video ({recordingProgress}%)
+                    Exporting {videoFps} FPS Video ({recordingProgress}%)
                   </span>
                   <span>{elapsedSeconds.toFixed(1)}s / {videoDuration}s</span>
                 </div>
@@ -985,13 +985,24 @@ export function ExportPanel({
                   />
                 </div>
 
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[10px] text-brand-600 dark:text-brand-400">
-                    Direct hardware GPU capture active...
-                  </span>
+                <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                  Running on an independent background thread — your graphics &amp; garment edits won&apos;t interrupt the export.
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  {onClose && (
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="flex-1 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-brand-600 hover:bg-brand-500 text-white transition-colors shadow-sm"
+                    >
+                      Edit T-Shirt &amp; Graphics
+                    </button>
+                  )}
                   <button
+                    type="button"
                     onClick={handleStopEarly}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/20 border border-red-200 dark:border-red-500/30 flex items-center gap-1 transition-colors"
+                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/20 border border-red-200 dark:border-red-500/30 flex items-center gap-1 transition-colors"
                   >
                     <StopCircle className="size-3" />
                     <span>Stop Early</span>
