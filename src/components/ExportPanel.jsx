@@ -228,7 +228,7 @@ export function ExportPanel({
         }
       );
 
-      const ext = 'mp4';
+      const ext = result.isMp4 ? 'mp4' : 'webm';
       const filename = `garmentsaddiction-${videoFormat}-${numDuration}s-${Date.now()}.${ext}`;
       recorder.downloadBlob(result.blob, filename);
       setLastRecordedFile(filename);

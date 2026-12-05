@@ -48,10 +48,10 @@ export class CanvasVideoRecorder {
     }
 
     const fallbackCandidates = [
-      'video/webm;codecs=vp9',
-      'video/webm;codecs=vp8',
       'video/webm;codecs=h264',
-      'video/webm'
+      'video/webm;codecs=vp8',
+      'video/webm',
+      'video/webm;codecs=vp9'
     ];
     for (const mime of fallbackCandidates) {
       if (MediaRecorder.isTypeSupported(mime)) return mime;
@@ -129,7 +129,20 @@ export class CanvasVideoRecorder {
       }
     }
 
-    // 2. Direct Canvas stream fallback
+    // 2. Initialize SceneManager video session BEFORE binding Direct Canvas stream
+    // so captureStream binds to the standardized HD canvas dimensions (1280x720 / 720x1280 / 720x720)
+    if (this.sceneManager && this.sceneManager.startVideoRecording) {
+      this.sceneManager.startVideoRecording({
+        fps: targetFps,
+        durationSeconds,
+        format,
+        motion,
+        backgroundColor,
+        isScreenSource: isScreen
+      });
+    }
+
+    // 3. Direct Canvas stream fallback (after canvas resize so stream dimensions match)
     if (!stream) {
       const captureCanvas = (this.sceneManager && this.sceneManager.recordingCanvas)
         ? this.sceneManager.recordingCanvas
@@ -141,6 +154,9 @@ export class CanvasVideoRecorder {
     }
 
     if (!stream) {
+      if (this.sceneManager && this.sceneManager.stopVideoRecording) {
+        this.sceneManager.stopVideoRecording();
+      }
       throw new Error('Browser does not support canvas or screen video capture.');
     }
 
@@ -155,39 +171,14 @@ export class CanvasVideoRecorder {
       });
     }
 
-    // Initialize SceneManager video session (avoiding heavy canvas resize stalls during screen recording)
-    if (this.sceneManager && this.sceneManager.startVideoRecording) {
-      this.sceneManager.startVideoRecording({
-        fps: targetFps,
-        durationSeconds,
-        format,
-        motion,
-        backgroundColor,
-        isScreenSource: isScreen
-      });
-    }
-
     return new Promise((resolve, reject) => {
       try {
-        const isMobile = typeof window !== 'undefined' && (
-          window.innerWidth < 768 ||
-          /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '')
-        );
-        const bitrate = isMobile ? 3500000 : 5000000;
+        // Uniform 4 Mbps bitrate ensures identical crisp 720p HD quality and fast hardware encoding across all devices
+        const bitrate = 4000000;
         const selectedMime = CanvasVideoRecorder.getSupportedMimeType(preferredFormat);
         const options = selectedMime
           ? { mimeType: selectedMime, videoBitsPerSecond: bitrate }
           : { videoBitsPerSecond: bitrate };
-
-        if (this.sceneManager && streamTrack) {
-          this.sceneManager.onRecordingFrame = () => {
-            if (typeof streamTrack.requestFrame === 'function') {
-              try {
-                streamTrack.requestFrame();
-              } catch (e) {}
-            }
-          };
-        }
 
         this.recordedChunks = [];
         this.mediaRecorder = new MediaRecorder(stream, options);
@@ -283,8 +274,8 @@ export class CanvasVideoRecorder {
           onProgress(pct, sec);
         }, 50);
 
-        // Start continuous unfragmented recording for smooth lag-free playback
-        this.mediaRecorder.start();
+        // Start recording with 1s GOP chunks so mobile RAM stays steady and final download flushes fast
+        this.mediaRecorder.start(1000);
 
         // Conclude recording after specified duration
         this.stopTimeout = setTimeout(() => {
@@ -320,19 +311,16 @@ export class CanvasVideoRecorder {
       }
       if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
         try {
-          this.mediaRecorder.requestData();
-        } catch (err) {}
-        try {
           this.mediaRecorder.stop();
         } catch (err) {}
       }
 
-      // Safety finalization fallback if onstop event is delayed
+      // Safety finalization fallback if onstop event stalls on slow hardware
       this.safetyFinalizeTimeout = setTimeout(() => {
         if (typeof this._finalizePromise === 'function') {
           this._finalizePromise();
         }
-      }, 400);
+      }, 5000);
     }
   }
 

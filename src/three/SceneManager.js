@@ -12,9 +12,8 @@ import { getAssetUrl } from '../utils/assets';
 
 if (typeof window !== 'undefined') {
   window.__THREE__ = THREE;
-  // Disable and clear Three.js internal Cache to ensure freshly loaded assets
-  THREE.Cache.enabled = false;
-  THREE.Cache.clear();
+  // Enable Three.js in-memory cache for consistent, fast asset & texture reuse across devices
+  THREE.Cache.enabled = true;
 }
 
 /**
@@ -168,25 +167,20 @@ export class SceneManager {
     this.width = Math.max(canvasContainer.clientWidth || 0, (typeof window !== 'undefined' ? window.innerWidth : 800) || 800);
     this.height = Math.max(canvasContainer.clientHeight || 0, (typeof window !== 'undefined' ? window.innerHeight : 600) || 600);
     this.onLoaded = onLoaded;
+    this.onLoadProgress = null;
+    this.loadProgress = 0;
     this.isPaused = false;
 
-    // Detect mobile device for performance optimization
-    const isMobile = typeof window !== 'undefined' && (
-      window.innerWidth < 768 ||
-      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '')
-    );
-    this.isMobileDevice = isMobile;
-
-    // 1. Renderer (Optimized pixelRatio and shader passes for mobile 60 FPS)
+    // 1. Renderer (Unified crisp graphics & pixel density across all mobile and desktop devices)
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !isMobile, // Disable MSAA overhead on high-DPI mobile screens to maximize FPS
+      antialias: true,
       preserveDrawingBuffer: true,
       alpha: true,
       powerPreference: 'high-performance'
     });
     this.renderer.setSize(this.width, this.height);
-    const maxRatio = isMobile ? 1.0 : (window.innerWidth < 1280 ? 1.5 : 2.0);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxRatio));
+    this.unifiedMaxPixelRatio = 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.unifiedMaxPixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -384,13 +378,13 @@ export class SceneManager {
     this.setupGarmentAttachments();
     this.setupContactShadow();
 
-    // 9. Load ONLY the active garment model on demand (avoid downloading 46MB upfront)
+    // 9. Load ONLY the active garment model on demand (avoid downloading unused models upfront)
     this.ensureGarmentModelLoaded(this.garmentType);
 
-    // Safety fallback timeout: ensure studio loading screen never stays stuck indefinitely on slow mobile/desktop networks
-    setTimeout(() => {
+    // Network-error recovery fallback (25s): keeps loader visible with progress on slow mobile 4G networks
+    this._loadFallbackTimer = setTimeout(() => {
       this.triggerLoadedIfReady(true);
-    }, 4500);
+    }, 25000);
 
     // Loop
     this.clock = new THREE.Clock();
@@ -433,7 +427,7 @@ export class SceneManager {
     const aoTexture = textureLoader.load(getAssetUrl('/models/ao_tshirt_outside.jpg'));
     aoTexture.flipY = false;
 
-    const maxAniso = this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 16;
+    const maxAniso = Math.min(this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 4, 4);
     normalMap.anisotropy = maxAniso;
     fabricMicroNormalMap.anisotropy = maxAniso;
     aoTexture.anisotropy = maxAniso;
@@ -537,6 +531,14 @@ export class SceneManager {
 
     if (ready) {
       this.hasTriggeredLoaded = true;
+      if (this._loadFallbackTimer) {
+        clearTimeout(this._loadFallbackTimer);
+        this._loadFallbackTimer = null;
+      }
+      this.loadProgress = 100;
+      if (this.onLoadProgress) {
+        this.onLoadProgress(100);
+      }
       if (this.onLoaded) {
         this.onLoaded();
       }
@@ -762,7 +764,13 @@ export class SceneManager {
         this.tshirtCallbacks = [];
         cbs.forEach(cb => cb());
       },
-      undefined,
+      (xhr) => {
+        if (xhr && xhr.lengthComputable && xhr.total > 0) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          this.loadProgress = pct;
+          if (this.onLoadProgress) this.onLoadProgress(pct);
+        }
+      },
       (err) => {
         console.warn('⚠️ GLTF apparel model load error, creating procedural garment fallback:', err);
         if (!this.tshirtStatic) {
@@ -1371,18 +1379,16 @@ export class SceneManager {
     this.scene.add(rimLight);
     this.lights.rim = rimLight;
 
-    // Lateral rim lights for shoulder and sleeve drape separation (desktop/high-power only)
-    if (!this.isMobileDevice) {
-      const rightSideRim = new THREE.DirectionalLight(0x9db0ff, 1.20);
-      rightSideRim.position.set(10, 6, -8);
-      this.scene.add(rightSideRim);
-      this.lights.sideRim = rightSideRim;
+    // Lateral rim lights for shoulder and sleeve drape separation (consistent across all devices)
+    const rightSideRim = new THREE.DirectionalLight(0x9db0ff, 1.20);
+    rightSideRim.position.set(10, 6, -8);
+    this.scene.add(rightSideRim);
+    this.lights.sideRim = rightSideRim;
 
-      const leftSideRim = new THREE.DirectionalLight(0x9db0ff, 1.20);
-      leftSideRim.position.set(-10, 6, -8);
-      this.scene.add(leftSideRim);
-      this.lights.leftSideRim = leftSideRim;
-    }
+    const leftSideRim = new THREE.DirectionalLight(0x9db0ff, 1.20);
+    leftSideRim.position.set(-10, 6, -8);
+    this.scene.add(leftSideRim);
+    this.lights.leftSideRim = leftSideRim;
 
     // Back Key light - ensures back of garment is equally well-lit during 360 turntable
     const backKeyLight = new THREE.DirectionalLight(0xffffff, 1.25);
@@ -2402,7 +2408,7 @@ export class SceneManager {
     const hoodieDiffuse = textureLoader.load(getAssetUrl('/models/hoodie_diffuse.jpg'));
     const hoodieNormal = textureLoader.load(getAssetUrl('/models/hoodie_normal.jpg'));
     const hoodieRoughness = textureLoader.load(getAssetUrl('/models/hoodie_roughness.jpg'));
-    const maxAniso = this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 16;
+    const maxAniso = Math.min(this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 4, 4);
     hoodieDiffuse.colorSpace = THREE.SRGBColorSpace;
     hoodieDiffuse.flipY = false;
     hoodieNormal.flipY = false;
@@ -2527,7 +2533,13 @@ export class SceneManager {
         this.hoodieCallbacks = [];
         cbs.forEach(cb => cb());
       },
-      undefined,
+      (xhr) => {
+        if (xhr && xhr.lengthComputable && xhr.total > 0) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          this.loadProgress = pct;
+          if (this.onLoadProgress) this.onLoadProgress(pct);
+        }
+      },
       (err) => {
         console.warn('⚠️ Error loading garmentsaddiction hoodie GLB:', err);
         this.modelsLoaded.hoodie = true;
@@ -3223,8 +3235,7 @@ export class SceneManager {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height);
-    const maxRatio = this.isMobileDevice ? 1.0 : (window.innerWidth < 1280 ? 1.5 : 2.0);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxRatio));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.unifiedMaxPixelRatio || 1.5));
 
     const isMobilePortrait = window.innerWidth < 768;
     if (this.controls) {
@@ -3262,9 +3273,19 @@ export class SceneManager {
       return;
     }
 
+    // Consistent frame-rate pacing during video recording across 120Hz/90Hz/60Hz devices
+    if (this.isRecordingVideo && !this.isScreenRecordingSession) {
+      const targetInterval = 1000 / (this.recordingFps || 30);
+      const now = performance.now();
+      if (this._lastRecordRenderTime && (now - this._lastRecordRenderTime) < (targetInterval - 2)) {
+        return;
+      }
+      this._lastRecordRenderTime = now;
+    }
+
     // High-precision clock delta with real-time clamping (never slow motion)
     const rawDelta = this.clock.getDelta();
-    const delta = Math.min(Math.max(rawDelta, 0.001), 0.04);
+    const delta = Math.min(Math.max(rawDelta, 0.001), 0.1);
 
     // Smooth material preset transition (color, sheenColor, roughness, sheen, normalScale)
     if (this.targetMaterialProps) {
@@ -3553,23 +3574,31 @@ export class SceneManager {
     const activeRoot = this.getActiveGarmentRoot();
     this.recordingBaseAngle = activeRoot?.rotation.y || 0;
 
-    // Optimize recording canvas resolution:
-    // On mobile viewports/devices, 720p HD renders and hardware encodes at 60 FPS without dropping frames.
-    // On desktop, 1080p provides crisp Full HD renders.
-    const isMobile = this.isMobileDevice || (typeof window !== 'undefined' && window.innerWidth < 768);
-    if (!isScreenSource && format !== 'current' && (format === 'mobile' || format === 'square')) {
-      const targetW = isMobile ? 720 : 1080;
-      const targetH = (format === 'mobile') ? (isMobile ? 1280 : 1920) : (isMobile ? 720 : 1080);
+    // Standardize video recording resolution across ALL devices (720p HD, even dimensions for hardware encoders)
+    this._lastRecordRenderTime = 0;
+    if (!isScreenSource) {
+      let targetW = (Math.floor(this.width) & ~1) || 720;
+      let targetH = (Math.floor(this.height) & ~1) || 720;
+
+      if (format === 'mobile') {
+        targetW = 720;
+        targetH = 1280;
+      } else if (format === 'square') {
+        targetW = 720;
+        targetH = 720;
+      } else if (format === 'desktop') {
+        targetW = 1280;
+        targetH = 720;
+      }
+
       this.renderer.setPixelRatio(1);
       this.renderer.setSize(targetW, targetH, false);
       this.camera.aspect = targetW / targetH;
       this.camera.updateProjectionMatrix();
       this.preRecordState.wasResized = true;
-    } else if (!isScreenSource && this.preRecordState.pixelRatio > 1.0) {
-      // For desktop / current format, cap pixelRatio to 1.0 to prevent 4K framebuffer stalls during capture
-      this.renderer.setPixelRatio(1);
-      this.renderer.setSize(this.width, this.height, false);
-      this.preRecordState.wasResized = true;
+
+      // Render one immediate frame at the target dimensions before captureStream binds
+      this.renderer.render(this.scene, this.camera);
     }
 
     // Clear clock delta backlog so first recording frame doesn't suffer an accumulated delta jump
@@ -3586,6 +3615,7 @@ export class SceneManager {
     this.recordingFrame = 0;
     this.recordingElapsedSec = 0;
     this.isScreenRecordingSession = false;
+    this._lastRecordRenderTime = 0;
 
     // Restore background if modified
     if (this.originalSceneBackground !== undefined) {

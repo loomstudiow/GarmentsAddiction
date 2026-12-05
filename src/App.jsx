@@ -153,6 +153,7 @@ export default function App() {
   const [mobileFrameGuide, setMobileFrameGuide] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
   window.__IS_LOADED__ = isLoaded;
   const [isGarmentLoading, setIsGarmentLoading] = useState(false);
   const [pendingGarmentType, setPendingGarmentType] = useState(null);
@@ -193,10 +194,15 @@ export default function App() {
     const sm = new SceneManager(
       containerRef.current,
       () => {
+        setLoadProgress(100);
         setIsLoaded(true);
       },
       garmentType
     );
+
+    sm.onLoadProgress = (pct) => {
+      setLoadProgress(pct);
+    };
 
     sm.onGarmentLoading = (loading, type) => {
       setIsGarmentLoading(loading);
@@ -413,7 +419,7 @@ export default function App() {
   window.__SET_VIEW_MODE__ = setViewMode;
 
   const handleSelectGarmentFromLanding = (type, color) => {
-    const selectedType = 'oversized_tee';
+    const selectedType = (type === 'hoodie') ? 'hoodie' : 'oversized_tee';
     if (selectedType !== garmentType) {
       handleGarmentTypeChange(selectedType);
     } else if (sceneManagerRef.current) {
@@ -908,13 +914,13 @@ export default function App() {
         </div>
       )}
 
-      {/* 3D WebGL Canvas Viewport (Active in 3D Mode in Studio - WCAG 2.1 AA Accessible) */}
+      {/* 3D WebGL Canvas Viewport (Fixed to viewport bounds so initial allocation matches all devices equally) */}
       <div
         ref={containerRef}
         role="region"
         aria-label="Interactive 3D garment customization studio displaying active streetwear model"
         tabIndex={0}
-        className={`absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing z-0 focus:outline-none ${
+        className={`fixed inset-0 w-full h-full cursor-grab active:cursor-grabbing z-0 focus:outline-none ${
           currentPage === 'studio' && viewMode === '3d' ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       />
@@ -971,12 +977,20 @@ export default function App() {
         />
       )}
 
-      {/* Loading Overlay (Initial Studio Load) */}
+      {/* Loading Overlay (Initial Studio Load with real progress across fast & slow networks) */}
       {currentPage === 'studio' && !isLoaded && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#121318] z-50 text-white select-none">
+        <div className="fixed inset-0 flex flex-col items-center justify-center bg-[#121318] z-50 text-white select-none px-6">
           <div className="size-12 rounded-full border-4 border-white/20 border-t-[#4f46e5] animate-spin mb-4" />
-          <h2 className="text-base font-bold tracking-wide">Loading {garmentNameMap[garmentType] || '3D Garment'}...</h2>
+          <h2 className="text-base font-bold tracking-wide">
+            Loading {garmentNameMap[garmentType] || '3D Garment'}... {loadProgress > 0 ? `${loadProgress}%` : ''}
+          </h2>
           <p className="text-xs text-gray-400 mt-1">Preparing photorealistic streetwear model</p>
+          <div className="w-56 h-1.5 bg-white/10 rounded-full overflow-hidden mt-4">
+            <div
+              className="h-full bg-gradient-to-r from-[#4f46e5] to-indigo-400 rounded-full transition-all duration-200"
+              style={{ width: `${Math.max(8, loadProgress)}%` }}
+            />
+          </div>
         </div>
       )}
 

@@ -32,7 +32,7 @@ export class CanvasDesignManager {
     this.texture.minFilter = THREE.LinearFilter;
     this.texture.magFilter = THREE.LinearFilter;
     this.texture.generateMipmaps = false;
-    this.texture.anisotropy = 16;
+    this.texture.anisotropy = 4;
 
     // Dedicated Transparent Decal Texture (Zero background patch on 3D meshes)
     this.decalCanvas = document.createElement('canvas');
@@ -46,7 +46,14 @@ export class CanvasDesignManager {
     this.decalTexture.minFilter = THREE.LinearFilter;
     this.decalTexture.magFilter = THREE.LinearFilter;
     this.decalTexture.generateMipmaps = false;
-    this.decalTexture.anisotropy = 16;
+    this.decalTexture.anisotropy = 4;
+
+    // Cached static base fabric canvas (avoids 2048x2048 soft-light/multiply re-blending during drag)
+    this.baseCacheCanvas = document.createElement('canvas');
+    this.baseCacheCanvas.width = this.size;
+    this.baseCacheCanvas.height = this.size;
+    this.baseCacheCtx = this.baseCacheCanvas.getContext('2d', { willReadFrequently: false });
+    this._baseCacheKey = null;
 
     // Command Pattern Undo / Redo history engine (Ctrl+Z / Ctrl+Shift+Z)
     this.history = [];
@@ -393,52 +400,55 @@ export class CanvasDesignManager {
       dCtx.imageSmoothingQuality = 'high';
     }
 
-    // 1. Fill base garment color
-    ctx.fillStyle = this.garmentColor;
-    ctx.fillRect(0, 0, S, S);
-    if (this.garmentType === 'sweatshirt' || this.garmentType === 'sweat_tshirt') {
-      this.drawSweatshirtDetails(ctx, S);
-    }
-
-    // 2. Micro textile weave texture overlay for authentic tactile cotton feel
+    // 1. Render or reuse cached static garment base + weave (eliminates 2048x2048 blend passes on drag)
     if (!this.fabricPattern) {
       this.initFabricPattern();
     }
-    if (this.fabricPattern) {
-      ctx.save();
-      if (isGarmentDark(this.garmentColor)) {
-        // For rich dark fabrics (navy, dark violet, black), use soft-light overlay to sculpt cloth texture without crushing dye
-        ctx.globalAlpha = 0.05;
-        ctx.globalCompositeOperation = 'soft-light';
-        ctx.fillStyle = this.fabricPattern;
-        ctx.fillRect(0, 0, S, S);
-      } else {
-        // Subtle weave shading for matte woven cotton depth on lighter fabrics
-        ctx.globalAlpha = (this.fabricFinish === 'heavy_terry' || this.garmentType === 'sweatshirt' || this.garmentType === 'sweat_tshirt') ? 0.10 : 0.05;
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.fillStyle = this.fabricPattern;
-        ctx.fillRect(0, 0, S, S);
-
-        // Soft light diffuse fiber blend
-        ctx.globalAlpha = 0.03;
-        ctx.globalCompositeOperation = 'soft-light';
-        ctx.fillStyle = this.fabricPattern;
-        ctx.fillRect(0, 0, S, S);
+    const cacheKey = `${this.garmentColor}|${this.fabricFinish}|${this.garmentType}|${Boolean(this.fabricPattern)}`;
+    if (this._baseCacheKey !== cacheKey && this.baseCacheCtx) {
+      const bCtx = this.baseCacheCtx;
+      bCtx.fillStyle = this.garmentColor;
+      bCtx.fillRect(0, 0, S, S);
+      if (this.garmentType === 'sweatshirt' || this.garmentType === 'sweat_tshirt') {
+        this.drawSweatshirtDetails(bCtx, S);
       }
 
-      // Procedural mineral wash / sun fade distress if enabled
-      if (this.fabricFinish === 'mineral_wash') {
-        ctx.globalAlpha = 0.18;
-        ctx.globalCompositeOperation = 'overlay';
-        const grad = ctx.createRadialGradient(S * 0.5, S * 0.4, 50, S * 0.5, S * 0.5, S * 0.7);
-        grad.addColorStop(0, 'rgba(255,255,255,0.4)');
-        grad.addColorStop(0.5, 'rgba(180,180,180,0.1)');
-        grad.addColorStop(1, 'rgba(0,0,0,0.25)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, S, S);
-      }
+      if (this.fabricPattern) {
+        bCtx.save();
+        if (isGarmentDark(this.garmentColor)) {
+          bCtx.globalAlpha = 0.05;
+          bCtx.globalCompositeOperation = 'soft-light';
+          bCtx.fillStyle = this.fabricPattern;
+          bCtx.fillRect(0, 0, S, S);
+        } else {
+          bCtx.globalAlpha = (this.fabricFinish === 'heavy_terry' || this.garmentType === 'sweatshirt' || this.garmentType === 'sweat_tshirt') ? 0.10 : 0.05;
+          bCtx.globalCompositeOperation = 'multiply';
+          bCtx.fillStyle = this.fabricPattern;
+          bCtx.fillRect(0, 0, S, S);
 
-      ctx.restore();
+          bCtx.globalAlpha = 0.03;
+          bCtx.globalCompositeOperation = 'soft-light';
+          bCtx.fillStyle = this.fabricPattern;
+          bCtx.fillRect(0, 0, S, S);
+        }
+
+        if (this.fabricFinish === 'mineral_wash') {
+          bCtx.globalAlpha = 0.18;
+          bCtx.globalCompositeOperation = 'overlay';
+          const grad = bCtx.createRadialGradient(S * 0.5, S * 0.4, 50, S * 0.5, S * 0.5, S * 0.7);
+          grad.addColorStop(0, 'rgba(255,255,255,0.4)');
+          grad.addColorStop(0.5, 'rgba(180,180,180,0.1)');
+          grad.addColorStop(1, 'rgba(0,0,0,0.25)');
+          bCtx.fillStyle = grad;
+          bCtx.fillRect(0, 0, S, S);
+        }
+        bCtx.restore();
+      }
+      this._baseCacheKey = cacheKey;
+    }
+
+    if (this.baseCacheCanvas) {
+      ctx.drawImage(this.baseCacheCanvas, 0, 0);
     }
 
     // 2. Only render to decalCanvas if the active garment actually uses 3D floating decals (hoodie, pants, cap, regular tee)
