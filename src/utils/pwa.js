@@ -96,6 +96,14 @@ export function initPwa() {
   });
 
   if ('serviceWorker' in navigator) {
+    if (import.meta.env.DEV) {
+      // Unregister any stale dev service worker so Vite HMR & source updates are never cached
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => r.unregister().catch(() => {}));
+      }).catch(() => {});
+      return;
+    }
+
     navigator.serviceWorker.addEventListener('message', (event) => {
       const data = event.data || {};
       if (data.type === 'OFFLINE_CACHE_PROGRESS') {

@@ -1179,10 +1179,10 @@ export default function App() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
                 <Film className="size-3.5 text-brand-400 animate-pulse shrink-0" />
-                <span className="truncate">Exporting Video</span>
+                <span className="truncate">Capturing Live Video</span>
               </div>
               <div className="text-[10px] text-emerald-400 font-semibold mt-0.5 truncate">
-                Separate thread • Edit freely
+                Recording your edits • Interact freely
               </div>
               <div className="text-[10px] font-mono text-gray-400 mt-0.5">
                 {asyncExportState.elapsedSec.toFixed(1)}s / {asyncExportState.duration}s

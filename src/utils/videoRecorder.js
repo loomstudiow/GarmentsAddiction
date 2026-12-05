@@ -92,7 +92,7 @@ export class CanvasVideoRecorder {
 
     return new Promise((resolve, reject) => {
       try {
-        const bitrate = 4000000;
+        const bitrate = 6000000;
         const selectedMime = CanvasVideoRecorder.getSupportedMimeType(preferredFormat);
         const options = selectedMime
           ? { mimeType: selectedMime, videoBitsPerSecond: bitrate }
@@ -340,14 +340,16 @@ export class CanvasVideoRecorder {
   }
 
   /**
-   * Starts recording the 3D studio.
-   * For Direct Canvas exports, automatically spawns an independent Web Worker thread so editing continues freely.
+   * Starts live studio recording.
+   * For Direct Canvas exports, streams directly from the active studio canvas via MediaRecorder
+   * (hardware-encoded off the main thread) so every live edit, orbit, color change, and animation
+   * performed by the user is captured 1:1 with zero layout or quality changes.
    */
   async startRecording(
     {
       fps = 30,
       durationSeconds = 5,
-      format = 'desktop',
+      format = 'current',
       motion = 'current',
       source = 'canvas',
       preferredFormat = 'mp4',
@@ -364,31 +366,7 @@ export class CanvasVideoRecorder {
     let stream = null;
     let isScreen = false;
 
-    // 1. Independent Worker Thread Path for Direct Canvas (allows concurrent editing without blocking!)
-    const supportsWorkerExport =
-      source === 'canvas' &&
-      typeof Worker !== 'undefined' &&
-      typeof OffscreenCanvas !== 'undefined' &&
-      typeof createImageBitmap === 'function' &&
-      this.sceneManager &&
-      typeof this.sceneManager.getExportSnapshot === 'function';
-
-    if (supportsWorkerExport) {
-      try {
-        return await this._startWorkerExport({
-          fps: targetFps,
-          durationSeconds,
-          format,
-          motion,
-          preferredFormat,
-          onProgress
-        });
-      } catch (workerErr) {
-        console.warn('Independent worker video export unavailable, falling back to main canvas stream:', workerErr);
-      }
-    }
-
-    // 2. Screen Recording via getDisplayMedia (if explicitly chosen)
+    // 1. Screen Recording via getDisplayMedia (captures full UI overlays + 3D studio if chosen)
     if (source === 'screen' && typeof navigator !== 'undefined' && navigator.mediaDevices?.getDisplayMedia) {
       try {
         stream = await navigator.mediaDevices.getDisplayMedia({

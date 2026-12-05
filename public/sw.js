@@ -168,6 +168,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/@vite/') || url.pathname.includes('/src/') || url.pathname.includes('/node_modules/')) {
+    return;
+  }
 
   // Navigation requests: Network-first with instant cached index.html fallback offline
   if (request.mode === 'navigate') {

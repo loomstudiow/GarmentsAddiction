@@ -53,7 +53,7 @@ export function ExportPanel({
   // Video recording state
   const [videoFps, setVideoFps] = useState(30); // 30 | 60 | 24 - 30 FPS standard ensures zero frame drops
   const [recordingSource, setRecordingSource] = useState('canvas'); // 'canvas' | 'screen' - Direct Canvas is smooth and instant
-  const [videoFormat, setVideoFormat] = useState('desktop'); // 'mobile' | 'desktop' | 'square'
+  const [videoFormat, setVideoFormat] = useState('current'); // 'current' | 'mobile' | 'desktop' | 'square'
   const [videoMotion, setVideoMotion] = useState('current'); // 'current' | 'showcase360'
   const [preferredFormat, setPreferredFormat] = useState('mp4'); // 'mp4'
   const [videoDuration, setVideoDuration] = useState(5); // in seconds: 1 to 30
@@ -198,8 +198,12 @@ export function ExportPanel({
       const recorder = new CanvasVideoRecorder(sceneManager);
       activeVideoRecorderInstance = recorder;
       if (typeof window !== 'undefined') window.__ACTIVE_VIDEO_RECORDER__ = recorder;
-      activeVideoRecorderInstance = recorder;
       recorderRef.current = recorder;
+
+      // Close drawer automatically for live canvas capture so user can interact with the studio right away
+      if (recordingSource === 'canvas' && onClose) {
+        onClose();
+      }
 
       const result = await recorder.startRecording(
         {
@@ -646,7 +650,29 @@ export function ExportPanel({
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
+                {/* Same Layout (Live Screen 1:1) */}
+                <button
+                  disabled={isRecording}
+                  onClick={() => setVideoFormat('current')}
+                  className={`p-2 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col justify-between ${
+                    videoFormat === 'current'
+                      ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15 ring-1 ring-brand-500 shadow-sm'
+                      : 'border-gray-200 dark:border-studio-800 bg-gray-50/70 dark:bg-studio-850/60 hover:bg-gray-100 dark:hover:bg-studio-800 text-gray-600 dark:text-studio-400'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <div className={`p-1 rounded-md ${videoFormat === 'current' ? 'bg-brand-500 text-white' : 'bg-gray-200 dark:bg-studio-800 text-gray-600 dark:text-studio-400'}`}>
+                      <Video className="size-3" />
+                    </div>
+                    <span className="text-[9px] font-bold text-brand-600 dark:text-brand-400">Live 1:1</span>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-extrabold text-gray-900 dark:text-white">Same Layout</div>
+                    <div className="text-[9px] text-gray-500 dark:text-studio-400">Matches screen</div>
+                  </div>
+                </button>
+
                 {/* Mobile (9:16) */}
                 <button
                   disabled={isRecording}
@@ -665,7 +691,7 @@ export function ExportPanel({
                   </div>
                   <div>
                     <div className="text-[11px] font-extrabold text-gray-900 dark:text-white">Mobile</div>
-                    <div className="text-[9px] text-gray-500 dark:text-studio-400">1080×1920</div>
+                    <div className="text-[9px] text-gray-500 dark:text-studio-400">720×1280</div>
                   </div>
                 </button>
 
@@ -687,7 +713,7 @@ export function ExportPanel({
                   </div>
                   <div>
                     <div className="text-[11px] font-extrabold text-gray-900 dark:text-white">Desktop</div>
-                    <div className="text-[9px] text-gray-500 dark:text-studio-400">1920×1080</div>
+                    <div className="text-[9px] text-gray-500 dark:text-studio-400">1280×720</div>
                   </div>
                 </button>
 
@@ -709,7 +735,7 @@ export function ExportPanel({
                   </div>
                   <div>
                     <div className="text-[11px] font-extrabold text-gray-900 dark:text-white">Square</div>
-                    <div className="text-[9px] text-gray-500 dark:text-studio-400">1080×1080</div>
+                    <div className="text-[9px] text-gray-500 dark:text-studio-400">720×720</div>
                   </div>
                 </button>
               </div>
@@ -986,7 +1012,7 @@ export function ExportPanel({
                 </div>
 
                 <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                  Running on an independent background thread — your graphics &amp; garment edits won&apos;t interrupt the export.
+                  Recording live actions &amp; studio edits 1:1 — every color, graphic &amp; rotation change you make is captured.
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-1">

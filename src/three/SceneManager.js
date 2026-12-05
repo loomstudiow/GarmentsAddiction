@@ -1235,6 +1235,8 @@ export class SceneManager {
     // Apply custom background image texture if custom mode is selected
     if (preset === 'custom' && this.customBgTexture) {
       this.scene.background = this.customBgTexture;
+    } else if (this.isRecordingVideo && !this.isScreenRecordingSession) {
+      this.scene.background = new THREE.Color(preset === 'light' ? '#f3f4f6' : '#121318');
     } else if (preset !== 'custom' && this.scene.background === this.customBgTexture) {
       this.scene.background = null;
     }
@@ -3049,7 +3051,7 @@ export class SceneManager {
   }
 
   handleResize() {
-    if (!this.container || this.isDisposed || this.isRecordingVideo) return;
+    if (!this.container || this.isDisposed || (this.isRecordingVideo && this.recordingFormat !== 'current')) return;
     const w = this.container.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
     const h = this.container.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600);
     if (w <= 0 || h <= 0) return;
@@ -3099,8 +3101,8 @@ export class SceneManager {
       return;
     }
 
-    // Consistent frame-rate pacing during video recording across 120Hz/90Hz/60Hz devices
-    if (this.isRecordingVideo && !this.isScreenRecordingSession) {
+    // Consistent frame-rate pacing for fixed-size off-aspect exports; native speed for live 'current' capture
+    if (this.isRecordingVideo && !this.isScreenRecordingSession && this.recordingFormat !== 'current') {
       const targetInterval = 1000 / (this.recordingFps || 30);
       const now = performance.now();
       if (this._lastRecordRenderTime && (now - this._lastRecordRenderTime) < (targetInterval - 2)) {
@@ -3448,7 +3450,7 @@ export class SceneManager {
   startVideoRecording({
     fps = 30,
     durationSeconds = 5,
-    format = 'desktop',
+    format = 'current',
     motion = 'current',
     backgroundColor = null,
     onFrame = null,
@@ -3457,6 +3459,7 @@ export class SceneManager {
     this.isRecordingVideo = true;
     this.recordingFps = fps;
     this.recordingDuration = durationSeconds;
+    this.recordingFormat = format;
     this.recordingMotion = motion;
     this.recordingFrame = 0;
     this.recordingElapsedSec = 0;
@@ -3481,7 +3484,7 @@ export class SceneManager {
       this.scene.background = new THREE.Color(solidBg);
     }
 
-    // Save controls state and lock orbit interaction during capture to prevent mouse movement
+    // Preserve interactive orbit controls during 'current' live capture so user actions are recorded freely
     this.preRecordState = {
       controlsEnabled: this.controls ? this.controls.enabled : true,
       width: this.width,
@@ -3490,38 +3493,49 @@ export class SceneManager {
       wasResized: false
     };
     if (this.controls) {
-      this.controls.enabled = false;
+      this.controls.enabled = motion === 'showcase360' ? false : this.preRecordState.controlsEnabled;
     }
 
     // Preserve exact camera position, zoom, and orientation matching screen view
     const activeRoot = this.getActiveGarmentRoot();
     this.recordingBaseAngle = activeRoot?.rotation.y || 0;
 
-    // Standardize video recording resolution across ALL devices (720p HD, even dimensions for hardware encoders)
     this._lastRecordRenderTime = 0;
     if (!isScreenSource) {
-      let targetW = (Math.floor(this.width) & ~1) || 720;
-      let targetH = (Math.floor(this.height) & ~1) || 720;
+      if (format === 'current') {
+        // Keep exact live studio layout, DPR, quality, speed, and aspect ratio.
+        // Only adjust to even pixel backing dimensions if odd (required by H.264 encoders), without changing CSS or camera aspect.
+        const curW = this.renderer.domElement.width;
+        const curH = this.renderer.domElement.height;
+        if ((curW % 2 !== 0) || (curH % 2 !== 0)) {
+          const evenW = (Math.floor(curW) & ~1) || 2;
+          const evenH = (Math.floor(curH) & ~1) || 2;
+          this.renderer.setPixelRatio(1);
+          this.renderer.setSize(evenW, evenH, false);
+          this.preRecordState.wasResized = true;
+        }
+        this.renderer.render(this.scene, this.camera);
+      } else {
+        let targetW = 1280;
+        let targetH = 720;
 
-      if (format === 'mobile') {
-        targetW = 720;
-        targetH = 1280;
-      } else if (format === 'square') {
-        targetW = 720;
-        targetH = 720;
-      } else if (format === 'desktop') {
-        targetW = 1280;
-        targetH = 720;
+        if (format === 'mobile') {
+          targetW = 720;
+          targetH = 1280;
+        } else if (format === 'square') {
+          targetW = 720;
+          targetH = 720;
+        }
+
+        this.renderer.setPixelRatio(1);
+        this.renderer.setSize(targetW, targetH, false);
+        this.camera.aspect = targetW / targetH;
+        this.camera.updateProjectionMatrix();
+        this.preRecordState.wasResized = true;
+
+        // Render one immediate frame at the target dimensions before captureStream binds
+        this.renderer.render(this.scene, this.camera);
       }
-
-      this.renderer.setPixelRatio(1);
-      this.renderer.setSize(targetW, targetH, false);
-      this.camera.aspect = targetW / targetH;
-      this.camera.updateProjectionMatrix();
-      this.preRecordState.wasResized = true;
-
-      // Render one immediate frame at the target dimensions before captureStream binds
-      this.renderer.render(this.scene, this.camera);
     }
 
     // Clear clock delta backlog so first recording frame doesn't suffer an accumulated delta jump
@@ -3533,11 +3547,13 @@ export class SceneManager {
 
   stopVideoRecording() {
     if (!this.isRecordingVideo) return;
+    const prevMotion = this.recordingMotion;
     this.isRecordingVideo = false;
     this.onRecordingFrame = null;
     this.recordingFrame = 0;
     this.recordingElapsedSec = 0;
     this.isScreenRecordingSession = false;
+    this.recordingFormat = null;
     this._lastRecordRenderTime = 0;
 
     // Restore background if modified
@@ -3559,8 +3575,8 @@ export class SceneManager {
       this.preRecordState = null;
     }
 
-    // Restore rotation to pre-recording base angle
-    if (this.recordingBaseAngle !== undefined) {
+    // Only snap rotation back if auto showcase360 turntable override ran; keep live user rotation intact otherwise
+    if (prevMotion === 'showcase360' && this.recordingBaseAngle !== undefined) {
       const activeRoot = this.getActiveGarmentRoot();
       if (activeRoot) activeRoot.rotation.y = this.recordingBaseAngle;
       if (this.attachmentsGroup) this.attachmentsGroup.rotation.y = this.recordingBaseAngle;
@@ -3569,6 +3585,7 @@ export class SceneManager {
     this.recordingCanvas = null;
     this.recordingContext = null;
     this.clock.getDelta(); // Clear delta backlog
+    this.markNeedsRender(4);
   }
 
   captureSnapshot(width = 3840, height = 2160, isTransparent = true) {
