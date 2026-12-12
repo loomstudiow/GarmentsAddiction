@@ -1,17 +1,12 @@
 /**
  * Offline PWA Manager for GarmentsAddiction
- * Handles Service Worker registration, background 3D model precaching,
- * online/offline status, and cross-platform install prompts (Android, Desktop, iOS).
+ * Handles Service Worker registration, background 3D model precaching, and online/offline status.
  */
 
-let deferredInstallPrompt = null;
 let swRegistration = null;
 const listeners = new Set();
 
 const state = {
-  canInstall: false,
-  isStandalone: false,
-  isIOS: false,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   offlineReady: false,
   cacheProgress: 0
@@ -36,20 +31,6 @@ export function getPwaState() {
   return { ...state };
 }
 
-export async function promptPwaInstall() {
-  if (!deferredInstallPrompt) return false;
-  try {
-    deferredInstallPrompt.prompt();
-    const { outcome } = await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    state.canInstall = false;
-    notify();
-    return outcome === 'accepted';
-  } catch (e) {
-    return false;
-  }
-}
-
 export function triggerOfflineAssetCaching() {
   if (!swRegistration) return;
   const target = swRegistration.active || navigator.serviceWorker?.controller;
@@ -61,13 +42,6 @@ export function triggerOfflineAssetCaching() {
 export function initPwa() {
   if (typeof window === 'undefined') return;
 
-  const isStandalone =
-    window.matchMedia?.('(display-mode: standalone)')?.matches ||
-    window.navigator.standalone === true;
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '') && !window.MSStream;
-
-  state.isStandalone = Boolean(isStandalone);
-  state.isIOS = Boolean(isIOS);
   state.isOnline = navigator.onLine;
   notify();
 
@@ -78,20 +52,6 @@ export function initPwa() {
 
   window.addEventListener('offline', () => {
     state.isOnline = false;
-    notify();
-  });
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    state.canInstall = true;
-    notify();
-  });
-
-  window.addEventListener('appinstalled', () => {
-    deferredInstallPrompt = null;
-    state.canInstall = false;
-    state.isStandalone = true;
     notify();
   });
 
