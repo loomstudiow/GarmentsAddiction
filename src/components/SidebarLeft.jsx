@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { UploadCloud, Settings, ChevronDown, ChevronRight, Video, Check, Wind, Play, Compass, Image as ImageIcon, Layers, Trash2, Plus, Type, Shirt, ShoppingBag, ArrowLeft, RotateCw, X, Sliders } from 'lucide-react';
 import { GARMENT_PRODUCTS } from './ProductsCatalogModal';
+import { DesignColorPicker } from './DesignColorPicker';
 
 const COLOR_SWATCHES = [
   { name: 'Pure White', hex: '#ffffff' },
@@ -167,7 +168,7 @@ export function SidebarLeft({
             <span className="w-2 h-2 rounded-full bg-brand-accent animate-pulse" />
             <span>Design & Graphics Studio</span>
           </div>
-          <Settings className="size-3.5 text-studio-400 group-hover:rotate-45 transition-transform" />
+          <Settings className="size-3.5 text-gray-300 dark:text-studio-400 group-hover:rotate-45 transition-transform" />
         </button>
       </div>
 
@@ -238,7 +239,7 @@ export function SidebarLeft({
                 <div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-bold text-gray-900 dark:text-white">Oversized T-Shirt</span>
-                    <span className="text-[9px] font-mono px-1 rounded bg-brand-500/20 text-brand-400 font-bold">280 GSM</span>
+                    <span className="text-[9px] font-mono px-1 rounded bg-brand-500/15 dark:bg-brand-500/20 text-brand-700 dark:text-brand-accent font-bold">280 GSM</span>
                   </div>
                   <p className="text-[10px] text-gray-500 dark:text-studio-400 mt-0.5">Heavyweight Combed Cotton · Drop-Shoulder</p>
                 </div>
@@ -262,7 +263,7 @@ export function SidebarLeft({
                 <div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-bold text-gray-900 dark:text-white">Oversized Hoodie</span>
-                    <span className="text-[9px] font-mono px-1 rounded bg-purple-500/20 text-purple-400 font-bold">420 GSM</span>
+                    <span className="text-[9px] font-mono px-1 rounded bg-purple-500/15 dark:bg-purple-500/20 text-purple-700 dark:text-purple-400 font-bold">420 GSM</span>
                   </div>
                   <p className="text-[10px] text-gray-500 dark:text-studio-400 mt-0.5">Heavyweight Fleece · 3D Draped Hood</p>
                 </div>
@@ -666,6 +667,13 @@ export function SidebarLeft({
                 />
                 <span className="text-[11px] font-mono text-gray-500 dark:text-studio-400 uppercase">{garmentColor}</span>
               </div>
+
+              {/* Pick Garment Color directly from Design / Artwork */}
+              <DesignColorPicker
+                layers={layers}
+                garmentColor={garmentColor}
+                onSelectColor={onGarmentColorChange}
+              />
 
               {/* Tweakable Controls for Black Preset */}
               <div className="pt-2 border-t border-gray-100 dark:border-studio-800">

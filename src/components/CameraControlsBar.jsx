@@ -18,14 +18,14 @@ export function CameraControlsBar({
   ];
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 p-1.5 rounded-2xl bg-studio-900/85 backdrop-blur-md border border-studio-700/60 shadow-2xl select-none">
+    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 dark:bg-studio-900/85 backdrop-blur-md border border-gray-200 dark:border-studio-700/60 shadow-2xl select-none text-gray-900 dark:text-white">
       {/* Zoom In & Zoom Out Quick Buttons */}
       {(onZoomIn || onZoomOut) && (
-        <div className="flex items-center gap-1 border-r border-studio-700/60 pr-1.5 mr-0.5">
+        <div className="flex items-center gap-1 border-r border-gray-200 dark:border-studio-700/60 pr-1.5 mr-0.5">
           {onZoomIn && (
             <button
               onClick={onZoomIn}
-              className="p-1.5 rounded-xl text-studio-300 hover:text-white hover:bg-studio-800 transition-all active:scale-95"
+              className="p-1.5 rounded-xl text-gray-600 dark:text-studio-300 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-studio-800 transition-all active:scale-95"
               title="Zoom In Camera (+)"
             >
               <ZoomIn className="size-3.5" />
@@ -34,7 +34,7 @@ export function CameraControlsBar({
           {onZoomOut && (
             <button
               onClick={onZoomOut}
-              className="p-1.5 rounded-xl text-studio-300 hover:text-white hover:bg-studio-800 transition-all active:scale-95"
+              className="p-1.5 rounded-xl text-gray-600 dark:text-studio-300 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-studio-800 transition-all active:scale-95"
               title="Zoom Out Camera (-)"
             >
               <ZoomOut className="size-3.5" />
@@ -53,7 +53,7 @@ export function CameraControlsBar({
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                 isActive
                   ? 'bg-brand-500 text-white shadow-md'
-                  : 'text-studio-300 hover:text-white hover:bg-studio-800'
+                  : 'text-gray-600 dark:text-studio-300 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-studio-800'
               }`}
             >
               {v.label}
@@ -67,7 +67,7 @@ export function CameraControlsBar({
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1 ml-0.5 ${
               isZoomed
                 ? 'bg-brand-500 text-white shadow-md ring-1 ring-brand-400/50'
-                : 'text-studio-300 hover:text-white hover:bg-studio-800'
+                : 'text-gray-600 dark:text-studio-300 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-studio-800'
             }`}
             title={isZoomed ? "Zoom Mode: Active (Click for Wide)" : "Zoom Mode: Inactive (Click for Close-up)"}
           >

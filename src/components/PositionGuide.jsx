@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Pencil, X, Check, Download, Maximize2, Minimize2, ZoomIn, ZoomOut, Share2 } from 'lucide-react';
+import { Pencil, X, Check, Download, Maximize2, Minimize2, ZoomIn, ZoomOut, Share2, Pipette } from 'lucide-react';
+import { DesignColorPicker } from './DesignColorPicker';
 
 export function PositionGuide({
   isOpen,
@@ -7,6 +8,7 @@ export function PositionGuide({
   onOpenExport,
   designManager,
   garmentColor: propGarmentColor,
+  onGarmentColorChange,
   currentGarmentType = 'oversized_tee',
   selectedSide: propSide = 'front',
   onSideChange,
@@ -22,7 +24,7 @@ export function PositionGuide({
   const [textColor, setTextColor] = useState('#000000');
   const [fontSize, setFontSize] = useState(12);
   const [fontFamily, setFontFamily] = useState('Roboto');
-  const [textInput, setTextInput] = useState('VIRTUAL THREADS');
+  const [textInput, setTextInput] = useState('GARMENTS ADDICTION');
   const [feedbackMessage, setFeedbackMessage] = useState('');
 
   // Layers list and drag/resize state
@@ -33,6 +35,7 @@ export function PositionGuide({
   const [isResizing, setIsResizing] = useState(false);
   const [resizeStart, setResizeStart] = useState(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [showDesignColorPicker, setShowDesignColorPicker] = useState(false);
 
   // Mobile 3-Stage Draggable Bottom Sheet: 'peek' (18vh), 'half' (46vh default), 'full' (85vh)
   const [sheetStage, setSheetStage] = useState('half');
@@ -150,12 +153,17 @@ export function PositionGuide({
   };
 
   // Garment base color handler
-  const handleGarmentColorChange = (e) => {
-    const color = e.target.value;
+  const applyGarmentColor = (color) => {
     setGarmentColor(color);
-    if (designManager) {
+    if (onGarmentColorChange) {
+      onGarmentColorChange(color);
+    } else if (designManager) {
       designManager.setGarmentColor(color);
     }
+  };
+
+  const handleGarmentColorChange = (e) => {
+    applyGarmentColor(e.target.value);
   };
 
   // Text layer handler
@@ -808,6 +816,21 @@ export function PositionGuide({
               />
             </button>
 
+            {/* Quick Pick Garment Color from Design Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowDesignColorPicker((v) => !v)}
+              className={`min-w-[36px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-all ${
+                showDesignColorPicker
+                  ? 'bg-brand-500 text-white border-brand-500 shadow-xs'
+                  : 'bg-white dark:bg-studio-800 text-gray-700 dark:text-studio-200 border-gray-300 dark:border-studio-700 hover:bg-gray-100 dark:hover:bg-studio-700'
+              }`}
+              title="Pick garment color from design"
+            >
+              <Pipette className="size-3.5 sm:size-3" />
+              <span className="hidden sm:inline">From Design</span>
+            </button>
+
             {/* Numeric Input Display (Layer / Stroke - Min 44px height tap target on mobile) */}
             <input
               type="number"
@@ -1013,6 +1036,20 @@ export function PositionGuide({
             <span>{feedbackMessage}</span>
           </div>
         )}
+
+        {/* Inline Pick Garment Color from Design Panel */}
+        {showDesignColorPicker && (
+          <div className="px-3.5 py-2.5 bg-white dark:bg-studio-900 border-b border-gray-200 dark:border-studio-750 animate-fadeIn">
+            <DesignColorPicker
+              layers={layers}
+              garmentColor={garmentColor}
+              onSelectColor={(hex) => {
+                applyGarmentColor(hex);
+                showFeedback(`Garment color set to ${hex.toUpperCase()}`);
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Stage 2 (Half - 45%): Live 3D Decal Adjustment Panel on mobile */}
@@ -1062,7 +1099,7 @@ export function PositionGuide({
                       designManager.updateLayer(activeLayerId, { x: newX });
                     }
                   }}
-                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
+                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 text-gray-800 dark:text-white hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
                 >
                   ← Left
                 </button>
@@ -1074,7 +1111,7 @@ export function PositionGuide({
                       designManager.updateLayer(activeLayerId, { x: newX });
                     }
                   }}
-                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
+                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 text-gray-800 dark:text-white hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
                 >
                   Right →
                 </button>
@@ -1086,7 +1123,7 @@ export function PositionGuide({
                       designManager.updateLayer(activeLayerId, { y: newY });
                     }
                   }}
-                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
+                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 text-gray-800 dark:text-white hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
                 >
                   ↑ Up
                 </button>
@@ -1098,7 +1135,7 @@ export function PositionGuide({
                       designManager.updateLayer(activeLayerId, { y: newY });
                     }
                   }}
-                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
+                  className="h-11 rounded-xl bg-gray-100 dark:bg-studio-700 text-gray-800 dark:text-white hover:bg-gray-200 dark:hover:bg-studio-600 flex items-center justify-center font-bold text-xs"
                 >
                   Down ↓
                 </button>
@@ -1137,8 +1174,8 @@ export function PositionGuide({
       {/* ========================================================================= */}
       <div className={`flex-1 flex-col bg-white dark:bg-studio-900 overflow-hidden p-3 sm:p-4 ${sheetStage === 'full' ? 'flex' : 'hidden sm:flex'}`}>
         
-        {/* Light Gray Uppercase Title */}
-        <div className="text-center font-extrabold text-xs sm:text-sm tracking-widest text-[#b8b8c2] dark:text-studio-500 uppercase py-1">
+        {/* Uppercase Title */}
+        <div className="text-center font-extrabold text-xs sm:text-sm tracking-widest text-gray-500 dark:text-studio-500 uppercase py-1">
           POSITION GUIDE
         </div>
 
@@ -1411,9 +1448,9 @@ export function PositionGuide({
       </div>
 
         {/* Responsive Help Footer */}
-        <div className="mt-2 pt-2 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-400 px-1">
+        <div className="mt-2 pt-2 border-t border-gray-200 dark:border-studio-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-studio-400 px-1">
           <span>Click to position • Drag to move • Drag corners or scroll to resize</span>
-          <span className="font-semibold text-gray-500 uppercase">{selectedSide} Panel</span>
+          <span className="font-semibold text-gray-700 dark:text-studio-300 uppercase">{selectedSide} Panel</span>
         </div>
       </div>
 

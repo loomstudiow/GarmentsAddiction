@@ -1124,6 +1124,7 @@ export default function App() {
         designManager={designManager}
         currentGarmentType={garmentType}
         garmentColor={garmentColor}
+        onGarmentColorChange={handleGarmentColorChange}
         selectedSide={activeSide}
         onSideChange={handleSideChange}
         onTriggerUpload={handleTriggerUpload}

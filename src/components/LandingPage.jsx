@@ -174,7 +174,7 @@ export function LandingPage({
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             {/* Offline Status */}
             {!pwaState.isOnline && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-500">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-700 dark:text-amber-400">
                 <WifiOff className="size-3.5" />
                 <span className="hidden sm:inline">Offline Mode</span>
               </span>

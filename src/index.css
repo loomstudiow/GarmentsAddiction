@@ -3,6 +3,9 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light;
+}
+:root.dark {
   color-scheme: dark;
 }
 
@@ -39,7 +42,7 @@
 
 /* Range input styling */
 input[type="range"] {
-  @apply accent-brand-500 bg-studio-800 rounded-lg cursor-pointer h-1.5;
+  @apply accent-brand-500 bg-gray-200 dark:bg-studio-800 rounded-lg cursor-pointer h-1.5;
 }
 
 /* Studio Canvas Container */
