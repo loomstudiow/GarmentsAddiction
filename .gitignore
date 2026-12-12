@@ -10,10 +10,6 @@ dist-ssr/
 *.zip
 *.local
 
-# Secrets & private license signing keys
-license-server/.secrets/
-*.pem
-
 # Environment variables
 .env
 .env.local

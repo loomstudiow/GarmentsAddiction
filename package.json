@@ -7,10 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:shopify": "node scripts/build-shopify-zip.mjs",
-    "preview": "vite preview",
-    "license:serve": "node scripts/license-admin.mjs serve",
-    "license:issue": "node scripts/license-admin.mjs issue",
-    "license:list": "node scripts/license-admin.mjs list"
+    "preview": "vite preview"
   },
   "dependencies": {
     "clsx": "^2.1.0",
