@@ -5,7 +5,9 @@ node_modules/
 
 # Production build
 dist/
+dist-shopify/
 dist-ssr/
+*.zip
 *.local
 
 # Environment variables

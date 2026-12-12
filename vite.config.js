@@ -51,10 +51,14 @@ function fastStaticModelsPlugin() {
 }
 
 function offlinePwaManifestPlugin() {
+  let outDir = 'dist';
   return {
     name: 'offline-pwa-manifest',
+    configResolved(config) {
+      outDir = config.build?.outDir || 'dist';
+    },
     closeBundle() {
-      const distDir = path.resolve(process.cwd(), 'dist');
+      const distDir = path.resolve(process.cwd(), outDir);
       const swPath = path.join(distDir, 'sw.js');
       if (!fs.existsSync(swPath)) return;
 
@@ -92,33 +96,50 @@ function offlinePwaManifestPlugin() {
   };
 }
 
-export default defineConfig(({ command }) => ({
-  base: command === 'build' ? '/GarmentsAddiction/' : '/',
-  define: {
-    __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString())
-  },
-  plugins: [react(), fastStaticModelsPlugin(), offlinePwaManifestPlugin()],
-  server: {
-    port: 3000,
-    open: false,
-    headers: {
-      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
-      'Pragma': 'no-cache',
-      'Expires': '0'
+export default defineConfig(({ command, mode }) => {
+  const isShopify = mode === 'shopify';
+  return {
+    base: command === 'build' ? (isShopify ? './' : '/GarmentsAddiction/') : '/',
+    define: {
+      __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString())
     },
-    watch: {
-      usePolling: true,
-      interval: 300,
-      ignored: ['**/dist/**']
-    }
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        entryFileNames: 'assets/[name]-[hash].js',
-        chunkFileNames: 'assets/[name]-[hash].js',
-        assetFileNames: 'assets/[name]-[hash].[ext]'
+    plugins: [react(), fastStaticModelsPlugin(), offlinePwaManifestPlugin()],
+    server: {
+      port: 3000,
+      open: false,
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+        'Pragma': 'no-cache',
+        'Expires': '0'
+      },
+      watch: {
+        usePolling: true,
+        interval: 300,
+        ignored: ['**/dist/**', '**/dist-shopify/**']
+      }
+    },
+    build: {
+      minify: 'terser',
+      sourcemap: false,
+      terserOptions: {
+        compress: {
+          drop_debugger: true,
+          passes: 2
+        },
+        mangle: {
+          toplevel: false
+        },
+        format: {
+          comments: false
+        }
+      },
+      rollupOptions: {
+        output: {
+          entryFileNames: 'assets/[name]-[hash].js',
+          chunkFileNames: 'assets/[name]-[hash].js',
+          assetFileNames: 'assets/[name]-[hash].[ext]'
+        }
       }
     }
-  }
-}));
+  };
+});
