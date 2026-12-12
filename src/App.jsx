@@ -72,9 +72,21 @@ export default function App() {
   // States matching GarmentsAddiction UI
   const [garmentColor, setGarmentColor] = useState(initialColor); // default clean white or shared color
   const [backdropMode, setBackdropMode] = useState(theme === 'light' ? 'light' : 'dark');
+  const [lightingRig, setLightingRig] = useState('studio');
+  const [lightingAngle, setLightingAngle] = useState(0);
   const [customBackground, setCustomBackground] = useState(null);
   const [backgroundBlur, setBackgroundBlur] = useState(0);
   const customBgImage = customBackground;
+
+  const handleLightingRigChange = (rigId, angleDeg) => {
+    const nextRig = rigId !== undefined ? rigId : lightingRig;
+    const nextAngle = angleDeg !== undefined ? angleDeg : lightingAngle;
+    setLightingRig(nextRig);
+    setLightingAngle(nextAngle);
+    if (sceneManagerRef.current && sceneManagerRef.current.setLightingRig) {
+      sceneManagerRef.current.setLightingRig(nextRig, nextAngle);
+    }
+  };
 
   // Sync theme changes with DOM and backdrop
   useEffect(() => {
@@ -1077,6 +1089,9 @@ export default function App() {
             onUpdateBlackPreset={handleUpdateBlackPreset}
             backdropMode={backdropMode}
             onBackdropModeChange={setBackdropMode}
+            lightingRig={lightingRig}
+            lightingAngle={lightingAngle}
+            onLightingRigChange={handleLightingRigChange}
             customBackground={customBackground}
             onCustomBackgroundUpload={handleCustomBackgroundUpload}
             onRemoveCustomBackground={handleRemoveCustomBackground}

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LIGHTING_RIG_PRESETS } from '../utils/artworkTools';
 
 /**
  * Calculates a slightly darker shade for the inside of garments.
@@ -151,31 +152,40 @@ export function applyInsideFabricShader(
  * Creates the calibrated studio lighting rig shared by both the live viewport and background export worker.
  * Uses 4 balanced directional lights (+ hemisphere & ambient) for crisp PBR illumination with ~45% lower mobile GPU load.
  */
-export function createStudioLights(scene, preset = 'studio', rimIntensity = 2.5) {
+export function createStudioLights(scene, preset = 'studio', rimIntensity = 2.5, rigConfig = {}) {
   const lights = {};
+  const rigId = rigConfig?.rigId || 'studio';
+  const rig = LIGHTING_RIG_PRESETS.find((r) => r.id === rigId) || LIGHTING_RIG_PRESETS[0];
+  const rad = ((Number(rigConfig?.angleDeg || 0)) * Math.PI) / 180;
+  const rotPos = (x, y, z) => {
+    if (!rad) return [x, y, z];
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return [x * cos - z * sin, y, x * sin + z * cos];
+  };
 
   // Key light (front-left + graphic pop consolidated)
-  const keyIntensity = preset === 'light' ? 1.65 : (preset === 'custom' ? 1.70 : 1.75);
-  const keyLight = new THREE.DirectionalLight(0xffffff, keyIntensity);
-  keyLight.position.set(-3, 6.5, 14);
+  const baseKey = preset === 'light' ? 1.65 : (preset === 'custom' ? 1.70 : 1.75);
+  const keyLight = new THREE.DirectionalLight(rig.keyColor, baseKey * (rig.keyMult || 1));
+  keyLight.position.set(...rotPos(-3, 6.5, 14));
   scene.add(keyLight);
   lights.key = keyLight;
 
   // Fill light opposite key light (front-right)
-  const fillLight = new THREE.DirectionalLight(0xf0f4ff, 1.20);
-  fillLight.position.set(6, 4, 12);
+  const fillLight = new THREE.DirectionalLight(rig.fillColor, 1.20 * (rig.keyMult || 1));
+  fillLight.position.set(...rotPos(6, 4, 12));
   scene.add(fillLight);
   lights.fill = fillLight;
 
   // Back rim light sculpting shoulders & silhouette
-  const rimLight = new THREE.DirectionalLight(0x9db0ff, rimIntensity + 0.45);
-  rimLight.position.set(0, 6.5, -12);
+  const rimLight = new THREE.DirectionalLight(rig.rimColor, (rimIntensity + 0.45) * (rig.rimMult || 1));
+  rimLight.position.set(...rotPos(0, 6.5, -12));
   scene.add(rimLight);
   lights.rim = rimLight;
 
   // Back key + back graphic fill consolidated
-  const backKeyLight = new THREE.DirectionalLight(0xffffff, 1.60);
-  backKeyLight.position.set(-2, 6, -14);
+  const backKeyLight = new THREE.DirectionalLight(rig.keyColor, 1.60 * (rig.keyMult || 1));
+  backKeyLight.position.set(...rotPos(-2, 6, -14));
   scene.add(backKeyLight);
   lights.backKey = backKeyLight;
 

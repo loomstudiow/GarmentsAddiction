@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Pencil, X, Check, Download, Maximize2, Minimize2, ZoomIn, ZoomOut, Share2, Pipette } from 'lucide-react';
+import { Pencil, X, Check, Download, Maximize2, Minimize2, ZoomIn, ZoomOut, Share2, Pipette, Eraser, Sliders, Sparkles } from 'lucide-react';
 import { DesignColorPicker } from './DesignColorPicker';
+import { PRINT_FINISH_OPTIONS, calculatePhysicalDimensions, removeImageBackground } from '../utils/artworkTools';
 
 export function PositionGuide({
   isOpen,
@@ -36,6 +37,9 @@ export function PositionGuide({
   const [resizeStart, setResizeStart] = useState(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const [showDesignColorPicker, setShowDesignColorPicker] = useState(false);
+  const [showLayerEffects, setShowLayerEffects] = useState(false);
+  const [isRemovingBg, setIsRemovingBg] = useState(false);
+  const [snapGuide, setSnapGuide] = useState({ x: null, y: null });
 
   // Mobile 3-Stage Draggable Bottom Sheet: 'peek' (18vh), 'half' (46vh default), 'full' (85vh)
   const [sheetStage, setSheetStage] = useState('half');
@@ -575,6 +579,33 @@ export function PositionGuide({
       }
     }
 
+    // Magnetic Center-Snap alignment guides (±22px in 2048 UV space)
+    const centers = isHoodie
+      ? {
+          front: { x: 430, y: 730 },
+          back: { x: 416, y: 1530 },
+          left_sleeve: { x: 1660, y: 770 },
+          right_sleeve: { x: 1660, y: 1520 }
+        }
+      : {
+          front: { x: 480, y: 920 },
+          back: { x: 1528, y: 920 },
+          left_sleeve: { x: 480, y: 1840 },
+          right_sleeve: { x: 1528, y: 1840 }
+        };
+    const panelCenter = centers[targetSide] || centers.front;
+    let snapX = null;
+    let snapY = null;
+    if (Math.abs(newX - panelCenter.x) <= 22) {
+      newX = panelCenter.x;
+      snapX = panelCenter.x;
+    }
+    if (Math.abs(newY - panelCenter.y) <= 22) {
+      newY = panelCenter.y;
+      snapY = panelCenter.y;
+    }
+    setSnapGuide({ x: snapX, y: snapY });
+
     designManager.updateLayer(dragStart.layerId, {
       x: newX,
       y: newY,
@@ -583,6 +614,7 @@ export function PositionGuide({
   }, [isDragging, dragStart, isResizing, resizeStart, designManager, currentGarmentType]);
 
   const handlePointerUp = useCallback((e) => {
+    setSnapGuide({ x: null, y: null });
     if (isResizing) {
       try {
         e.currentTarget?.releasePointerCapture(e.pointerId);
@@ -1050,6 +1082,189 @@ export function PositionGuide({
             />
           </div>
         )}
+
+        {/* Active Layer Tools Bar: Print Finish, Remove BG, Pro Text & Distress */}
+        {activeLayer && (
+          <div className="px-3.5 py-1.5 bg-gray-50/90 dark:bg-studio-900/90 border-b border-gray-200 dark:border-studio-750 space-y-1.5">
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1">
+                {activeLayer.type === 'image' && (
+                  <button
+                    type="button"
+                    disabled={isRemovingBg}
+                    onClick={async () => {
+                      if (!designManager || !activeLayer) return;
+                      if (activeLayer.bgRemoved && activeLayer.originalImage) {
+                        designManager.updateLayer(activeLayer.id, {
+                          image: activeLayer.originalImage,
+                          bgRemoved: false
+                        }, true);
+                        showFeedback('Original artwork restored');
+                        return;
+                      }
+                      if (!activeLayer.image) return;
+                      setIsRemovingBg(true);
+                      try {
+                        const orig = activeLayer.originalImage || activeLayer.image;
+                        const { img: cleaned } = await removeImageBackground(orig);
+                        designManager.updateLayer(activeLayer.id, {
+                          originalImage: orig,
+                          image: cleaned,
+                          bgRemoved: true
+                        }, true);
+                        showFeedback('Background removed cleanly');
+                      } catch (err) {
+                        showFeedback('Could not remove background');
+                      } finally {
+                        setIsRemovingBg(false);
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-all disabled:opacity-50 ${
+                      activeLayer.bgRemoved
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white dark:bg-studio-800 text-gray-800 dark:text-studio-200 border-gray-300 dark:border-studio-700 hover:border-brand-500'
+                    }`}
+                    title="Auto-strip solid background from uploaded artwork"
+                  >
+                    <Eraser className="size-3" />
+                    <span>{isRemovingBg ? 'Removing...' : activeLayer.bgRemoved ? 'Restore BG' : 'Remove BG'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowLayerEffects((v) => !v)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-all ${
+                    showLayerEffects
+                      ? 'bg-brand-500 text-white border-brand-500'
+                      : 'bg-white dark:bg-studio-800 text-gray-800 dark:text-studio-200 border-gray-300 dark:border-studio-700 hover:border-brand-500'
+                  }`}
+                  title="Print Finish, Vintage Distress & Pro Typography"
+                >
+                  <Sliders className="size-3" />
+                  <span>Print &amp; FX</span>
+                </button>
+              </div>
+
+              {/* Live Physical Print Size Readout */}
+              {(() => {
+                const dims = calculatePhysicalDimensions(activeLayer, currentGarmentType);
+                return (
+                  <span
+                    className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-brand-500/15 text-indigo-700 dark:text-brand-accent border border-indigo-200/70 dark:border-brand-500/30"
+                    title={`Physical print area (${dims.widthCm} × ${dims.heightCm} cm)`}
+                  >
+                    {dims.widthIn}&quot; × {dims.heightIn}&quot;
+                  </span>
+                );
+              })()}
+            </div>
+
+            {showLayerEffects && (
+              <div className="p-2 rounded-xl bg-white dark:bg-studio-850 border border-gray-200 dark:border-studio-700 space-y-2 text-[10px] animate-fadeIn">
+                {/* Print Finish Selector */}
+                <div>
+                  <div className="font-bold text-gray-600 dark:text-studio-300 mb-1 flex items-center gap-1">
+                    <Sparkles className="size-3 text-brand-500" />
+                    <span>Layer Material Finish</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {PRINT_FINISH_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => designManager?.updateLayer(activeLayer.id, { printType: opt.id }, true)}
+                        className={`px-2 py-0.5 rounded-md font-bold border transition-all ${
+                          (activeLayer.printType || 'screen') === opt.id
+                            ? 'bg-black dark:bg-brand-500 text-white border-transparent'
+                            : 'bg-gray-50 dark:bg-studio-800 text-gray-700 dark:text-studio-300 border-gray-200 dark:border-studio-700 hover:border-brand-500'
+                        }`}
+                        title={opt.desc}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Vintage Distress Slider */}
+                <div>
+                  <div className="flex justify-between font-bold text-gray-600 dark:text-studio-300 mb-0.5">
+                    <span>Vintage Cracked Ink (Distress)</span>
+                    <span className="font-mono">{Math.round((activeLayer.distress || 0) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={activeLayer.distress || 0}
+                    onChange={(e) => designManager?.updateLayer(activeLayer.id, { distress: parseFloat(e.target.value) })}
+                    className="w-full h-1 bg-gray-200 dark:bg-studio-700 rounded-lg cursor-pointer accent-brand-500"
+                  />
+                </div>
+
+                {/* Pro Typography Controls */}
+                {activeLayer.type === 'text' && (
+                  <div className="pt-1.5 border-t border-gray-100 dark:border-studio-700 space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="flex justify-between font-bold text-gray-600 dark:text-studio-300 mb-0.5">
+                          <span>Arch / Curve</span>
+                          <span className="font-mono">{activeLayer.textCurve || 0}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="-85"
+                          max="85"
+                          step="5"
+                          value={activeLayer.textCurve || 0}
+                          onChange={(e) => designManager?.updateLayer(activeLayer.id, { textCurve: Number(e.target.value) })}
+                          className="w-full h-1 bg-gray-200 dark:bg-studio-700 rounded-lg cursor-pointer accent-brand-500"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between font-bold text-gray-600 dark:text-studio-300 mb-0.5">
+                          <span>Spacing</span>
+                          <span className="font-mono">{activeLayer.letterSpacing || 0}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="24"
+                          step="1"
+                          value={activeLayer.letterSpacing || 0}
+                          onChange={(e) => designManager?.updateLayer(activeLayer.id, { letterSpacing: Number(e.target.value) })}
+                          className="w-full h-1 bg-gray-200 dark:bg-studio-700 rounded-lg cursor-pointer accent-brand-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-gray-600 dark:text-studio-300 shrink-0">Outline ({activeLayer.textStrokeWidth || 0}px)</span>
+                      <input
+                        type="range"
+                        min="0"
+                        max="10"
+                        step="1"
+                        value={activeLayer.textStrokeWidth || 0}
+                        onChange={(e) => designManager?.updateLayer(activeLayer.id, { textStrokeWidth: Number(e.target.value) })}
+                        className="flex-1 h-1 bg-gray-200 dark:bg-studio-700 rounded-lg cursor-pointer accent-brand-500"
+                      />
+                      <input
+                        type="color"
+                        value={activeLayer.textStrokeColor || '#ffffff'}
+                        onChange={(e) => designManager?.updateLayer(activeLayer.id, { textStrokeColor: e.target.value })}
+                        className="size-5 rounded cursor-pointer border border-gray-300 dark:border-studio-600 bg-transparent shrink-0"
+                        title="Text Outline Color"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Stage 2 (Half - 45%): Live 3D Decal Adjustment Panel on mobile */}
@@ -1179,30 +1394,73 @@ export function PositionGuide({
           POSITION GUIDE
         </div>
 
-        {/* Print Target Tabs: Front, Back, Left Sleeve, Right Sleeve */}
-        <div className="flex items-center justify-center gap-1.5 pb-2">
-          {[
-            { id: 'front', label: 'Front' },
-            { id: 'back', label: 'Back' },
-            { id: 'left_sleeve', label: 'L Sleeve' },
-            { id: 'right_sleeve', label: 'R Sleeve' }
-          ].map((tab) => {
-            const isActive = selectedSide === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleSideSelect(tab.id)}
-                className={`px-3 py-1 rounded-xl text-[10px] font-bold transition-all ${
-                  isActive
-                    ? 'bg-black dark:bg-brand-500 text-white shadow-xs ring-1 ring-brand-400/40'
-                    : 'bg-gray-100 dark:bg-studio-800 text-gray-600 dark:text-studio-300 hover:bg-gray-200 dark:hover:bg-studio-700'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        {/* Print Target Tabs & Quick Placement Presets */}
+        <div className="flex items-center justify-between gap-1.5 pb-2 flex-wrap">
+          <div className="flex items-center gap-1">
+            {[
+              { id: 'front', label: 'Front' },
+              { id: 'back', label: 'Back' },
+              { id: 'left_sleeve', label: 'L Sleeve' },
+              { id: 'right_sleeve', label: 'R Sleeve' }
+            ].map((tab) => {
+              const isActive = selectedSide === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSideSelect(tab.id)}
+                  className={`px-2.5 py-1 rounded-xl text-[10px] font-bold transition-all ${
+                    isActive
+                      ? 'bg-black dark:bg-brand-500 text-white shadow-xs ring-1 ring-brand-400/40'
+                      : 'bg-gray-100 dark:bg-studio-800 text-gray-600 dark:text-studio-300 hover:bg-gray-200 dark:hover:bg-studio-700'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeLayer && (
+            <div className="flex items-center gap-1">
+              {[
+                {
+                  label: 'Pocket',
+                  apply: () => {
+                    const isH = currentGarmentType === 'hoodie' || currentGarmentType === 'zip_hoodie';
+                    designManager?.updateLayer(activeLayer.id, { side: 'front', x: isH ? 545 : 615, y: isH ? 660 : 790, scale: 0.36 }, true);
+                    handleSideSelect('front');
+                  }
+                },
+                {
+                  label: 'Center',
+                  apply: () => {
+                    const isH = currentGarmentType === 'hoodie' || currentGarmentType === 'zip_hoodie';
+                    designManager?.updateLayer(activeLayer.id, { side: 'front', x: isH ? 430 : 480, y: isH ? 710 : 880, scale: 0.95 }, true);
+                    handleSideSelect('front');
+                  }
+                },
+                {
+                  label: 'Full Back',
+                  apply: () => {
+                    const isH = currentGarmentType === 'hoodie' || currentGarmentType === 'zip_hoodie';
+                    designManager?.updateLayer(activeLayer.id, { side: 'back', x: isH ? 416 : 1528, y: isH ? 1530 : 960, scale: 1.25 }, true);
+                    handleSideSelect('back');
+                  }
+                }
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={p.apply}
+                  className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-gray-100 dark:bg-studio-800 text-gray-700 dark:text-studio-300 hover:bg-brand-500 hover:text-white border border-gray-200 dark:border-studio-700 transition-colors"
+                  title={`Snap active layer to ${p.label} preset`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Responsive Pattern Viewport Outer Frame */}
@@ -1310,6 +1568,14 @@ export function PositionGuide({
                   <path className="pattern-panel" d="M 1228 1710 L 1828 1710 L 1798 1960 L 1258 1960 Z" />
                   <text x="1528" y="1840" className="pattern-label" style={{ fontSize: '38px' }}>RIGHT SLEEVE</text>
                 </>
+              )}
+
+              {/* Magnetic Center-Snap Alignment Guidelines */}
+              {snapGuide.x !== null && (
+                <line x1={snapGuide.x} y1="60" x2={snapGuide.x} y2="1988" stroke="#06b6d4" strokeWidth="6" strokeDasharray="18,12" />
+              )}
+              {snapGuide.y !== null && (
+                <line x1="60" y1={snapGuide.y} x2="1988" y2={snapGuide.y} stroke="#06b6d4" strokeWidth="6" strokeDasharray="18,12" />
               )}
             </svg>
 

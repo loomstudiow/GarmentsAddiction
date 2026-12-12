@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { UploadCloud, Settings, ChevronDown, ChevronRight, Video, Check, Wind, Play, Compass, Image as ImageIcon, Layers, Trash2, Plus, Type, Shirt, ShoppingBag, ArrowLeft, RotateCw, X, Sliders } from 'lucide-react';
+import { UploadCloud, Settings, ChevronDown, ChevronRight, Video, Check, Wind, Play, Compass, Image as ImageIcon, Layers, Trash2, Plus, Type, Shirt, ShoppingBag, ArrowLeft, RotateCw, X, Sliders, Sun, Palette } from 'lucide-react';
 import { GARMENT_PRODUCTS } from './ProductsCatalogModal';
 import { DesignColorPicker } from './DesignColorPicker';
+import { LIGHTING_RIG_PRESETS } from '../utils/artworkTools';
 
 const COLOR_SWATCHES = [
   { name: 'Pure White', hex: '#ffffff' },
@@ -29,6 +30,9 @@ export function SidebarLeft({
   onUpdateBlackPreset = () => {},
   backdropMode,
   onBackdropModeChange,
+  lightingRig = 'studio',
+  lightingAngle = 0,
+  onLightingRigChange,
   animationMode,
   onAnimationModeChange,
   walkSpeed = 1.0,
@@ -72,6 +76,7 @@ export function SidebarLeft({
   const [layers, setLayers] = useState([]);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isBlackTweakOpen, setIsBlackTweakOpen] = useState(false);
+  const [isColorBlockingOpen, setIsColorBlockingOpen] = useState(false);
   const bgFileInputRef = useRef(null);
 
   const handleBgFileSelected = (e) => {
@@ -675,6 +680,128 @@ export function SidebarLeft({
                 onSelectColor={onGarmentColorChange}
               />
 
+              {/* Multi-Zone Color Blocking (Body, Sleeves, Collar, Hood, Pocket) */}
+              <div className="pt-2 border-t border-gray-100 dark:border-studio-800">
+                <button
+                  type="button"
+                  onClick={() => setIsColorBlockingOpen(!isColorBlockingOpen)}
+                  className="w-full flex items-center justify-between text-[11px] font-semibold text-gray-700 dark:text-studio-200 hover:text-indigo-600 dark:hover:text-brand-accent py-1 transition-colors"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Palette className="size-3 text-brand-500" />
+                    <span>Multi-Zone Color Block</span>
+                  </div>
+                  {isColorBlockingOpen ? (
+                    <ChevronDown className="size-3.5 text-gray-400" />
+                  ) : (
+                    <ChevronRight className="size-3.5 text-gray-400" />
+                  )}
+                </button>
+
+                {isColorBlockingOpen && (() => {
+                  const zc = designManager?.zoneColors || {};
+                  const isHoodie = currentGarmentType === 'hoodie' || currentGarmentType === 'zip_hoodie';
+                  const zoneList = [
+                    { key: 'leftSleeve', label: 'Left Sleeve' },
+                    { key: 'rightSleeve', label: 'Right Sleeve' },
+                    { key: 'backBody', label: 'Back Panel' },
+                    ...(isHoodie
+                      ? [
+                          { key: 'hood', label: 'Hood' },
+                          { key: 'pocket', label: 'Kangaroo Pocket' },
+                          { key: 'cuffsRib', label: 'Cuffs & Hem' }
+                        ]
+                      : [{ key: 'collarRib', label: 'Collar Rib' }])
+                  ];
+                  const hasActiveZone = Object.values(zc).some(Boolean);
+
+                  return (
+                    <div className="mt-2 p-2.5 rounded-xl bg-gray-50/90 dark:bg-studio-800/80 border border-gray-200/80 dark:border-studio-700/60 space-y-2 text-[11px] animate-fadeIn">
+                      {/* Quick Raglan / Two-Tone Presets */}
+                      <div className="grid grid-cols-3 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => designManager?.resetZoneColors?.()}
+                          className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                            !hasActiveZone
+                              ? 'bg-black dark:bg-brand-500 text-white border-transparent'
+                              : 'bg-white dark:bg-studio-900 text-gray-700 dark:text-studio-300 border-gray-200 dark:border-studio-700'
+                          }`}
+                        >
+                          Solid
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const accent = garmentColor.toLowerCase() === '#24272e' ? '#f0ede6' : '#24272e';
+                            designManager?.setZoneColors?.({
+                              leftSleeve: accent,
+                              rightSleeve: accent,
+                              collarRib: isHoodie ? null : accent,
+                              hood: isHoodie ? accent : null,
+                              pocket: null,
+                              cuffsRib: isHoodie ? accent : null,
+                              backBody: null
+                            });
+                          }}
+                          className="py-1 px-1.5 rounded-lg text-[10px] font-bold bg-white dark:bg-studio-900 text-gray-700 dark:text-studio-200 border border-gray-200 dark:border-studio-700 hover:border-brand-500 transition-colors"
+                        >
+                          Raglan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const accent = garmentColor.toLowerCase() === '#15254a' ? '#ffffff' : '#15254a';
+                            designManager?.setZoneColors?.({
+                              leftSleeve: accent,
+                              rightSleeve: accent,
+                              backBody: accent,
+                              hood: isHoodie ? accent : null,
+                              pocket: isHoodie ? accent : null,
+                              collarRib: null,
+                              cuffsRib: null
+                            });
+                          }}
+                          className="py-1 px-1.5 rounded-lg text-[10px] font-bold bg-white dark:bg-studio-900 text-gray-700 dark:text-studio-200 border border-gray-200 dark:border-studio-700 hover:border-brand-500 transition-colors"
+                        >
+                          Two-Tone
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {zoneList.map((zone) => {
+                          const zoneVal = zc[zone.key] || garmentColor;
+                          const isCustom = Boolean(zc[zone.key]);
+                          return (
+                            <div key={zone.key} className="flex items-center justify-between">
+                              <span className="text-[10px] font-medium text-gray-700 dark:text-studio-300">{zone.label}</span>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="color"
+                                  value={zoneVal}
+                                  onChange={(e) => designManager?.setZoneColor?.(zone.key, e.target.value)}
+                                  className="size-5 rounded cursor-pointer border border-gray-300 dark:border-studio-600 bg-transparent"
+                                />
+                                {isCustom && (
+                                  <button
+                                    type="button"
+                                    onClick={() => designManager?.setZoneColor?.(zone.key, null)}
+                                    className="text-[9px] px-1 py-0.5 rounded bg-gray-200 dark:bg-studio-700 text-gray-700 dark:text-studio-200 hover:text-red-500"
+                                    title="Match body color"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
               {/* Tweakable Controls for Black Preset */}
               <div className="pt-2 border-t border-gray-100 dark:border-studio-800">
                 <button
@@ -982,6 +1109,47 @@ export function SidebarLeft({
                   </div>
                 </div>
               )}
+
+              {/* Studio Lighting Rig Presets & Angle */}
+              <div className="pt-2 border-t border-gray-100 dark:border-studio-800 space-y-2">
+                <div className="flex items-center justify-between text-[10px] font-bold text-gray-700 dark:text-studio-300">
+                  <span className="flex items-center gap-1">
+                    <Sun className="size-3 text-amber-500" />
+                    <span>Studio Lighting Rig</span>
+                  </span>
+                  <span className="font-mono text-gray-500 dark:text-studio-400">{lightingAngle}°</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {LIGHTING_RIG_PRESETS.map((rig) => (
+                    <button
+                      key={rig.id}
+                      type="button"
+                      onClick={() => onLightingRigChange && onLightingRigChange(rig.id, lightingAngle)}
+                      className={`py-1 px-2 rounded-lg text-[10px] font-bold border flex items-center gap-1.5 transition-all ${
+                        lightingRig === rig.id
+                          ? 'bg-black dark:bg-brand-500 text-white border-transparent shadow-xs'
+                          : 'bg-gray-50 dark:bg-studio-850 text-gray-700 dark:text-studio-300 border-gray-200 dark:border-studio-700 hover:border-brand-500'
+                      }`}
+                    >
+                      <span
+                        className="size-2.5 rounded-full border border-black/20 dark:border-white/30 shrink-0"
+                        style={{ background: rig.preview }}
+                      />
+                      <span className="truncate">{rig.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="360"
+                  step="15"
+                  value={lightingAngle}
+                  onChange={(e) => onLightingRigChange && onLightingRigChange(lightingRig, Number(e.target.value))}
+                  className="w-full h-1 bg-gray-200 dark:bg-studio-700 rounded-lg appearance-none cursor-pointer accent-brand-500"
+                  title="Rotate 3D Studio Light Direction"
+                />
+              </div>
             </div>
           )}
         </div>

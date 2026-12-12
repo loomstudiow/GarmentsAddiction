@@ -1230,7 +1230,10 @@ export class SceneManager {
     this.backdropMode = preset;
     Object.values(this.lights).forEach((l) => this.scene.remove(l));
     const coolRimIntensity = (this.blackPreset && this.blackPreset.rimIntensity !== undefined) ? this.blackPreset.rimIntensity : 2.5;
-    this.lights = createStudioLights(this.scene, preset, coolRimIntensity);
+    this.lights = createStudioLights(this.scene, preset, coolRimIntensity, {
+      rigId: this.lightingRig || 'studio',
+      angleDeg: this.lightingAngle || 0
+    });
 
     // Apply custom background image texture if custom mode is selected
     if (preset === 'custom' && this.customBgTexture) {
@@ -1241,6 +1244,14 @@ export class SceneManager {
       this.scene.background = null;
     }
     this.markNeedsRender(6);
+  }
+
+  setLightingRig(rigId = 'studio', angleDeg = null) {
+    this.lightingRig = rigId || 'studio';
+    if (angleDeg !== null && angleDeg !== undefined) {
+      this.lightingAngle = Number(angleDeg) || 0;
+    }
+    this.setupLighting(this.backdropMode || 'dark');
   }
 
   setCustomBackgroundImage(imageUrl) {
