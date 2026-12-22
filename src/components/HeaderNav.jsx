@@ -16,8 +16,10 @@ import {
   UploadCloud,
   Trash2,
   Check,
-  FolderOpen
+  FolderOpen,
+  LogOut
 } from 'lucide-react';
+import { useGoogleAuth } from './GoogleAuthGate';
 
 export function HeaderNav({
   currentGarmentType = 'oversized_tee',
@@ -56,6 +58,7 @@ export function HeaderNav({
 }) {
   const isCameraAnimating = cameraAnimationMode && cameraAnimationMode !== 'none';
   const [isBgMenuOpen, setIsBgMenuOpen] = useState(false);
+  const auth = useGoogleAuth();
   const bgMenuRef = useRef(null);
   const headerBgFileInputRef = useRef(null);
 
@@ -480,6 +483,18 @@ export function HeaderNav({
             title="Toggle Fullscreen"
           >
             {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </button>
+        )}
+
+        {auth?.user && (
+          <button
+            type="button"
+            onClick={auth.signOut}
+            className="p-2 rounded-xl text-gray-500 dark:text-studio-400 hover:text-red-500 hover:bg-gray-100 dark:hover:bg-studio-800 transition-colors"
+            title={`Signed in as ${auth.user.email} — Sign Out`}
+            aria-label="Sign Out"
+          >
+            <LogOut className="size-4" />
           </button>
         )}
       </div>

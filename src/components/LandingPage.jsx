@@ -1,11 +1,11 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   ArrowRight, Search, X, Sun, Moon, Sparkles, Shirt, Layers, 
-  Play, Video, Check, Film, Camera, Move, Compass, WifiOff, CheckCircle2
+  Play, Video, Check, Film, Camera, Move, Compass, ShieldCheck, LogOut
 } from 'lucide-react';
 import { GARMENT_PRODUCTS } from './ProductsCatalogModal';
 import { getAssetUrl } from '../utils/assets';
-import { subscribePwa, getPwaState, triggerOfflineAssetCaching } from '../utils/pwa';
+import { useGoogleAuth } from './GoogleAuthGate';
 
 // Garment categories definition
 const CATEGORIES = [
@@ -106,11 +106,7 @@ export function LandingPage({
 }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [pwaState, setPwaState] = useState(() => getPwaState());
-
-  useEffect(() => {
-    return subscribePwa(setPwaState);
-  }, []);
+  const auth = useGoogleAuth();
 
   // Filter garments by category and search query
   const filteredGarments = useMemo(() => {
@@ -172,12 +168,27 @@ export function LandingPage({
 
           {/* Right Controls */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            {/* Offline Status */}
-            {!pwaState.isOnline && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-700 dark:text-amber-400">
-                <WifiOff className="size-3.5" />
-                <span className="hidden sm:inline">Offline Mode</span>
-              </span>
+            {/* Signed-In Google Account Badge & Sign Out */}
+            {auth?.user && (
+              <div className="flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-[11px]">
+                {auth.user.picture ? (
+                  <img src={auth.user.picture} alt="" className="size-5 rounded-full object-cover" referrerPolicy="no-referrer" />
+                ) : (
+                  <ShieldCheck className="size-3.5 text-emerald-500 shrink-0" />
+                )}
+                <span className="hidden md:inline font-semibold text-gray-700 dark:text-gray-200 max-w-[140px] truncate">
+                  {auth.user.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={auth.signOut}
+                  className="p-1 rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-500 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+                  title={`Signed in as ${auth.user.email} — Sign Out`}
+                  aria-label="Sign out of Google account"
+                >
+                  <LogOut className="size-3.5" />
+                </button>
+              </div>
             )}
 
             {/* Theme Toggle */}
@@ -558,24 +569,10 @@ export function LandingPage({
               <span>WebGL 2.0 Engine Active</span>
             </span>
             <span>·</span>
-            {pwaState.offlineReady ? (
-              <span className="inline-flex items-center gap-1 text-emerald-500 font-semibold">
-                <CheckCircle2 className="size-3.5" />
-                <span>Offline Ready</span>
-              </span>
-            ) : pwaState.cacheProgress > 0 ? (
-              <span className="inline-flex items-center gap-1 text-brand-400 font-semibold">
-                <span>Caching Offline ({pwaState.cacheProgress}%)</span>
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => triggerOfflineAssetCaching()}
-                className="hover:text-brand-400 transition-colors underline underline-offset-2"
-              >
-                Enable Offline Mode
-              </button>
-            )}
+            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+              <ShieldCheck className="size-3.5" />
+              <span>Online Google Auth Protected</span>
+            </span>
           </div>
         </div>
       </footer>

@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:shopify": "node scripts/build-shopify-zip.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "auth:allow": "node scripts/manage-auth.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.0",
@@ -20,7 +20,6 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.18",
-    "javascript-obfuscator": "^5.12.0",
     "postcss": "^8.4.35",
     "tailwindcss": "^3.4.1",
     "terser": "^5.51.4",

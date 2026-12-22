@@ -1,9 +1,8 @@
 /**
- * Offline PWA Manager for GarmentsAddiction
- * Handles Service Worker registration, background 3D model precaching, and online/offline status.
+ * Online Application Service Worker Cleanup
+ * Ensures returning users always receive fresh live builds and live Google Auth checks.
  */
 
-let swRegistration = null;
 const listeners = new Set();
 
 const state = {
@@ -31,13 +30,7 @@ export function getPwaState() {
   return { ...state };
 }
 
-export function triggerOfflineAssetCaching() {
-  if (!swRegistration) return;
-  const target = swRegistration.active || navigator.serviceWorker?.controller;
-  if (target) {
-    target.postMessage({ type: 'CACHE_ALL_MODELS' });
-  }
-}
+export function triggerOfflineAssetCaching() {}
 
 export function initPwa() {
   if (typeof window === 'undefined') return;
@@ -55,66 +48,13 @@ export function initPwa() {
     notify();
   });
 
+  // Unregister any legacy offline Service Workers so online Google Auth & revocations always run live
   if ('serviceWorker' in navigator) {
-    if (import.meta.env.DEV) {
-      // Unregister any stale dev service worker so Vite HMR & source updates are never cached
-      navigator.serviceWorker.getRegistrations().then((regs) => {
-        regs.forEach((r) => r.unregister().catch(() => {}));
-      }).catch(() => {});
-      return;
-    }
-
-    navigator.serviceWorker.addEventListener('message', (event) => {
-      const data = event.data || {};
-      if (data.type === 'OFFLINE_CACHE_PROGRESS') {
-        state.cacheProgress = data.progress || 0;
-        state.offlineReady = Boolean(data.ready);
-        notify();
-      }
-    });
-
-    const base = import.meta.env.BASE_URL || './';
-    const swUrl = base.endsWith('/') ? `${base}sw.js` : `${base}/sw.js`;
-
     navigator.serviceWorker
-      .register(swUrl, { scope: base })
-      .then((reg) => {
-        swRegistration = reg;
-
-        const requestStatusAndWarmCache = () => {
-          const worker = reg.active || navigator.serviceWorker.controller;
-          if (!worker) return;
-          worker.postMessage({ type: 'GET_OFFLINE_STATUS' });
-          // Defer background caching until initial 3D studio assets finish loading so mobile bandwidth & CPU stay unobstructed
-          const startWarm = () => {
-            setTimeout(() => {
-              if (navigator.onLine && !state.offlineReady) {
-                worker.postMessage({ type: 'CACHE_ALL_MODELS' });
-              }
-            }, 8000);
-          };
-          if (document.readyState === 'complete') {
-            startWarm();
-          } else {
-            window.addEventListener('load', startWarm, { once: true });
-          }
-        };
-
-        if (reg.active) {
-          requestStatusAndWarmCache();
-        }
-        reg.addEventListener('updatefound', () => {
-          const installing = reg.installing;
-          if (!installing) return;
-          installing.addEventListener('statechange', () => {
-            if (installing.state === 'activated') {
-              requestStatusAndWarmCache();
-            }
-          });
-        });
+      .getRegistrations()
+      .then((regs) => {
+        regs.forEach((reg) => reg.unregister().catch(() => {}));
       })
-      .catch((err) => {
-        console.warn('Service Worker registration note:', err);
-      });
+      .catch(() => {});
   }
 }

@@ -1,14 +1,17 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { GoogleAuthGate } from './components/GoogleAuthGate';
 import './index.css';
 import { initPwa } from './utils/pwa';
 
-// Register Offline PWA Service Worker & background 3D asset cache
+// Unregister legacy offline service workers so Google Auth access stays live online
 initPwa();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
+    <GoogleAuthGate>
+      <App />
+    </GoogleAuthGate>
   </React.StrictMode>
 );
