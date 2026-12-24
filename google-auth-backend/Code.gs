@@ -7,7 +7,7 @@
  * - If you remove someone from `plain.txt` in Google Drive, their website access stops immediately.
  */
 
-const PLAIN_TXT_FILE_ID = 'REPLACE_WITH_YOUR_PLAIN_TXT_DRIVE_FILE_ID';
+const PLAIN_TXT_FILE_ID = '1oxgt8lQb_BNuYzb3Y6j1pzJPyEkmMJdm';
 const GOOGLE_CLIENT_ID = 'REPLACE_WITH_YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
 
 function jsonOut(obj) {
