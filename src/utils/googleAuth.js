@@ -6,6 +6,8 @@ import {
 
 const SESSION_KEY = 'ga_google_auth_session_v1';
 const LOCAL_LOCK_KEY = 'ga_google_device_lock_v1';
+const DEVICE_SIG_CACHE_KEY = 'ga_device_sig_v1';
+let memoryDeviceSig = null;
 
 function bytesToHex(buffer) {
   return Array.from(new Uint8Array(buffer))
@@ -64,6 +66,18 @@ function getCanvasRasterSignature() {
  * Computes a stable hardware/browser fingerprint to detect credential sharing across devices.
  */
 export async function computeDeviceSignature() {
+  if (memoryDeviceSig) return memoryDeviceSig;
+  try {
+    const cached = sessionStorage.getItem(DEVICE_SIG_CACHE_KEY);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed?.systemHash && parsed?.deviceCode) {
+        memoryDeviceSig = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {}
+
   const gl = getWebGLSignature();
   const screenW = typeof screen !== 'undefined' ? screen.width : 0;
   const screenH = typeof screen !== 'undefined' ? screen.height : 0;
@@ -89,7 +103,12 @@ export async function computeDeviceSignature() {
   const deviceCode = `SYS-${shortHex.slice(0, 4)}-${shortHex.slice(4, 8)}-${shortHex.slice(8, 12)}`;
   const deviceLabel = `${traits.platform || 'Web'} · ${(gl.renderer || 'WebGL').slice(0, 48)}`;
 
-  return { systemHash, deviceCode, deviceLabel };
+  const deviceSig = { systemHash, deviceCode, deviceLabel };
+  memoryDeviceSig = deviceSig;
+  try {
+    sessionStorage.setItem(DEVICE_SIG_CACHE_KEY, JSON.stringify(deviceSig));
+  } catch (e) {}
+  return deviceSig;
 }
 
 let gsiScriptPromise = null;
@@ -127,6 +146,23 @@ export function loadGoogleIdentityScript() {
   });
 
   return gsiScriptPromise;
+}
+
+function parseJwtPayload(idToken) {
+  try {
+    const parts = String(idToken || '').split('.');
+    if (parts.length !== 3) return null;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '==='.slice((b64.length + 3) % 4);
+    const json = decodeURIComponent(
+      Array.from(atob(padded))
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    return JSON.parse(json);
+  } catch (e) {
+    return null;
+  }
 }
 
 export async function verifyGoogleIdTokenOnline(idToken) {
@@ -196,10 +232,32 @@ export async function authenticateWithGoogleCredential(idToken) {
   }
 
   const sys = await computeDeviceSignature();
-  const googleUser = await verifyGoogleIdTokenOnline(idToken);
+  const backendUrl = String(GOOGLE_AUTH_BACKEND_URL || '').trim();
+
+  // When Apps Script backend is configured, decode JWT locally for UI metadata and let Apps Script
+  // perform the single authoritative oauth2.googleapis.com/tokeninfo + Drive check (saves 1 network round-trip!)
+  let googleUser = null;
+  if (backendUrl) {
+    const claims = parseJwtPayload(idToken);
+    if (claims?.exp && Number(claims.exp) * 1000 <= Date.now()) {
+      throw new Error('Google session expired. Please sign in again.');
+    }
+    googleUser = claims?.email
+      ? {
+          email: String(claims.email).trim().toLowerCase(),
+          name: String(claims.name || claims.email),
+          picture: String(claims.picture || ''),
+          sub: String(claims.sub || ''),
+          exp: Number(claims.exp || 0) * 1000
+        }
+      : null;
+  }
+
+  if (!googleUser) {
+    googleUser = await verifyGoogleIdTokenOnline(idToken);
+  }
 
   // 1. Live Google Drive (plain.txt) & 1-device check via Apps Script backend
-  const backendUrl = String(GOOGLE_AUTH_BACKEND_URL || '').trim();
   if (backendUrl) {
     let resp;
     try {
@@ -288,6 +346,34 @@ export async function authenticateWithGoogleCredential(idToken) {
   };
   saveAuthSession(session);
   return session;
+}
+
+/**
+ * Synchronously checks sessionStorage for an unexpired session belonging to this browser.
+ * Lets returning users bypass the network spinner immediately while Apps Script verifies in the background.
+ */
+export function getFastCachedSession() {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return null;
+  }
+  const saved = readAuthSession();
+  if (!saved || !saved.idToken || !saved.user) {
+    return null;
+  }
+  const claims = parseJwtPayload(saved.idToken);
+  if (claims?.exp && Number(claims.exp) * 1000 <= Date.now()) {
+    return null;
+  }
+  try {
+    const cachedSigRaw = sessionStorage.getItem(DEVICE_SIG_CACHE_KEY);
+    if (cachedSigRaw) {
+      const cachedSig = JSON.parse(cachedSigRaw);
+      if (cachedSig?.systemHash && saved.systemHash && cachedSig.systemHash !== saved.systemHash) {
+        return null;
+      }
+    }
+  } catch (e) {}
+  return saved;
 }
 
 /**

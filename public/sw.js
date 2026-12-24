@@ -18,6 +18,7 @@ const CORE_ASSETS = /*__GA_CORE_ASSETS_START__*/ [
 ] /*__GA_CORE_ASSETS_END__*/;
 
 const MODEL_ASSETS = /*__GA_MODEL_ASSETS_START__*/ [
+  'models/tshirt-static.glb',
   'models/tshirt-sizingtest.gltf',
   'models/tshirt-sizingtest.bin',
   'models/garmentsaddiction_hoodie.glb',

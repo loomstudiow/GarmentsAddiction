@@ -17,6 +17,7 @@ import {
   loadGoogleIdentityScript,
   authenticateWithGoogleCredential,
   restoreAndVerifyOnlineSession,
+  getFastCachedSession,
   clearAuthSession,
   computeDeviceSignature
 } from '../utils/googleAuth';
@@ -32,13 +33,28 @@ export function useGoogleAuth() {
 }
 
 export function GoogleAuthGate({ children }) {
-  const [authState, setAuthState] = useState({ status: 'checking', deviceCode: '' });
+  const [authState, setAuthState] = useState(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return { status: 'offline', deviceCode: '' };
+    }
+    const fast = getFastCachedSession();
+    if (fast) {
+      return {
+        status: 'authenticated',
+        session: fast,
+        deviceCode: fast.deviceCode || ''
+      };
+    }
+    return { status: 'checking', deviceCode: '' };
+  });
   const [errorMsg, setErrorMsg] = useState('');
   const [isSigningIn, setIsSigningIn] = useState(false);
   const googleBtnRef = useRef(null);
 
-  const checkSession = async () => {
-    setAuthState((prev) => ({ ...prev, status: 'checking' }));
+  const checkSession = async (backgroundOnly = false) => {
+    if (!backgroundOnly) {
+      setAuthState((prev) => ({ ...prev, status: 'checking' }));
+    }
     try {
       const result = await restoreAndVerifyOnlineSession();
       setAuthState(result);
@@ -50,9 +66,10 @@ export function GoogleAuthGate({ children }) {
   };
 
   useEffect(() => {
-    checkSession();
+    const hasFastSession = authState.status === 'authenticated';
+    checkSession(hasFastSession);
     const handleOnline = () => {
-      if (authState.status === 'offline') checkSession();
+      checkSession(false);
     };
     const handleOffline = () => {
       clearAuthSession();

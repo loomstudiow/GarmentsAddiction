@@ -133,6 +133,12 @@ export default defineConfig(({ command }) => ({
     },
     rollupOptions: {
       output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three/examples')) return 'three-addons';
+          if (id.includes('node_modules/three')) return 'three-core';
+          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) return 'react-vendor';
+          if (id.includes('node_modules/lucide-react')) return 'ui-icons';
+        },
         entryFileNames: 'assets/[name]-[hash].js',
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash].[ext]'

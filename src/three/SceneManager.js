@@ -140,6 +140,7 @@ export class SceneManager {
     // On-demand model loading status
     this.modelsLoading = {
       tshirt: false,
+      tshirtAnimations: false,
       regular_tee: false,
       hoodie: false,
       pants: false,
@@ -147,12 +148,14 @@ export class SceneManager {
     };
     this.modelsLoaded = {
       tshirt: false,
+      tshirtAnimations: false,
       regular_tee: false,
       hoodie: false,
       pants: false,
       cap: false
     };
     this.tshirtCallbacks = [];
+    this.tshirtAnimationCallbacks = [];
     this.regularTeeCallbacks = [];
     this.hoodieCallbacks = [];
 
@@ -486,6 +489,29 @@ export class SceneManager {
     this.scheduleBackgroundPreloading();
   }
 
+  createDracoGLTFLoader() {
+    const dracoLoader = new DRACOLoader();
+    const dracoPath = getAssetUrl('/draco/gltf/').split('?')[0].replace(/\/+$/, '') + '/';
+    dracoLoader.setDecoderPath(dracoPath);
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
+    return gltfLoader;
+  }
+
+  configureTshirtMesh(mesh, { position, rotation, scale, visible }) {
+    if (!mesh) return;
+    if (mesh.geometry && mesh.geometry.attributes.uv && !mesh.geometry.attributes.uv2) {
+      mesh.geometry.attributes.uv2 = mesh.geometry.attributes.uv;
+    }
+    mesh.material = this.shirtMaterial;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.position.set(...position);
+    mesh.rotation.set(...rotation);
+    mesh.scale.set(...scale);
+    mesh.visible = visible;
+  }
+
   loadModel(onDone) {
     return this.loadTshirtModel(onDone);
   }
@@ -502,50 +528,27 @@ export class SceneManager {
     this.modelsLoading.tshirt = true;
     if (onDone) this.tshirtCallbacks.push(onDone);
 
-    const loader = new GLTFLoader();
+    const loader = this.createDracoGLTFLoader();
     loader.load(
-      getAssetUrl('/models/tshirt-sizingtest.gltf'),
+      getAssetUrl('/models/tshirt-static.glb'),
       (gltf) => {
         this.gltfScene = gltf.scene;
 
-        // Setup individual meshes with their authentic geometry coordinates:
         this.tshirtStatic = gltf.scene.getObjectByName('tshirt_static');
-        this.tshirtWaves = gltf.scene.getObjectByName('tshirt_waves');
-        this.tshirtWalking = gltf.scene.getObjectByName('tshirt_walking');
-        this.tshirtPivot = gltf.scene.getObjectByName('tshirt_pivot');
+        this.tshirtPivot = gltf.scene.getObjectByName('tshirt_pivot') || gltf.scene;
         if (this.tshirtPivot) {
           this.tshirtPivot.position.set(0, 0, 0);
           this.tshirtPivot.scale.set(1, 1, 1);
         }
 
-        // Hide and remove environment spheres, camera planes & extra export meshes from gltf
-        ['env_sphere', 'cameradefault_bg', 'camrotate_bg', 'camrotatezoom_bg', '3Dmodelexport', 'Plane.002', 'Plane.003', 'Plane.004', 'Plane.017'].forEach((name) => {
-          const obj = gltf.scene.getObjectByName(name);
-          if (obj) {
-            obj.visible = false;
-            if (obj.parent) obj.parent.remove(obj);
-          }
-        });
-
-        // Ensure any other non-tshirt meshes in gltf are strictly hidden and disabled
-        gltf.scene.traverse((child) => {
-          if (child.isMesh && child !== this.tshirtStatic && child !== this.tshirtWaves && child !== this.tshirtWalking) {
-            child.visible = false;
-          }
-        });
-
         // 1. Static T-shirt model (millimeter coords, rotated 90deg X, scale 0.01)
         if (this.tshirtStatic) {
-          if (this.tshirtStatic.geometry && this.tshirtStatic.geometry.attributes.uv && !this.tshirtStatic.geometry.attributes.uv2) {
-            this.tshirtStatic.geometry.attributes.uv2 = this.tshirtStatic.geometry.attributes.uv;
-          }
-          this.tshirtStatic.material = this.shirtMaterial;
-          this.tshirtStatic.castShadow = false;
-          this.tshirtStatic.receiveShadow = false;
-          this.tshirtStatic.position.set(0, -0.427445, 0);
-          this.tshirtStatic.rotation.set(Math.PI / 2, 0, 0);
-          this.tshirtStatic.scale.set(0.01, 0.01, 0.01);
-          this.tshirtStatic.visible = true;
+          this.configureTshirtMesh(this.tshirtStatic, {
+            position: [0, -0.427445, 0],
+            rotation: [Math.PI / 2, 0, 0],
+            scale: [0.01, 0.01, 0.01],
+            visible: true
+          });
 
           // Reuse static geometry reference directly without duplicating 62k vertices in mobile RAM
           if (this.tshirtStatic.geometry) {
@@ -554,38 +557,104 @@ export class SceneManager {
           }
         }
 
-        // 2. Wind Waves animated model (native meter coords centered at origin)
-        if (this.tshirtWaves) {
-          if (this.tshirtWaves.geometry && this.tshirtWaves.geometry.attributes.uv && !this.tshirtWaves.geometry.attributes.uv2) {
-            this.tshirtWaves.geometry.attributes.uv2 = this.tshirtWaves.geometry.attributes.uv;
-          }
-          this.tshirtWaves.material = this.shirtMaterial;
-          this.tshirtWaves.castShadow = false;
-          this.tshirtWaves.receiveShadow = false;
-          this.tshirtWaves.position.set(7.041597, -0.387188, 0.135978);
-          this.tshirtWaves.rotation.set(0, 0, 0);
-          this.tshirtWaves.scale.set(1, 1, 1);
-          this.tshirtWaves.visible = false;
+        this.scene.add(gltf.scene);
+        this.modelsLoaded.tshirt = true;
+        this.modelsLoading.tshirt = false;
+        this.setAnimationMode(this.animationMode);
+        this.applyGarmentTypeVisibility();
+        this.triggerLoadedIfReady();
+        this.auditSceneMaterialsAndStrayPieces();
+        this.inspectSceneMeshes('T-shirt Static Model Loaded: ' + this.garmentType);
+
+        const cbs = [...this.tshirtCallbacks];
+        this.tshirtCallbacks = [];
+        cbs.forEach(cb => cb());
+      },
+      (xhr) => {
+        if (xhr && xhr.lengthComputable && xhr.total > 0) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          this.loadProgress = pct;
+          if (this.onLoadProgress) this.onLoadProgress(pct);
+        }
+      },
+      (err) => {
+        console.warn('⚠️ GLTF apparel model load error, creating procedural garment fallback:', err);
+        if (!this.tshirtStatic) {
+          const fallbackGeo = ApparelMeshBuilder.createTShirtGeometry('oversized');
+          this.tshirtStatic = new THREE.Mesh(fallbackGeo, this.fabricMaterial || this.shirtMaterial);
+          this.tshirtStatic.name = 'tshirt_static';
+          this.tshirtStatic.position.set(0, -0.427445, 0);
+          this.tshirtStatic.scale.set(0.72, 0.72, 0.72);
+          this.tshirtStatic.visible = true;
+          this.tshirtOversizedGeometry = fallbackGeo;
+          this.tshirtRegularGeometry = this.createRegularFitGeometry(fallbackGeo);
+        }
+        this.modelsLoaded.tshirt = true;
+        this.modelsLoading.tshirt = false;
+        this.applyGarmentTypeVisibility();
+        this.triggerLoadedIfReady(true);
+        const cbs = [...this.tshirtCallbacks];
+        this.tshirtCallbacks = [];
+        cbs.forEach(cb => cb());
+      }
+    );
+  }
+
+  loadTshirtAnimations(onDone) {
+    if (this.modelsLoaded.tshirtAnimations) {
+      if (onDone) onDone();
+      return;
+    }
+    if (this.modelsLoading.tshirtAnimations) {
+      if (onDone) this.tshirtAnimationCallbacks.push(onDone);
+      return;
+    }
+    if (!this.modelsLoaded.tshirt) {
+      if (onDone) this.tshirtAnimationCallbacks.push(onDone);
+      this.loadTshirtModel(() => {
+        const queued = [...this.tshirtAnimationCallbacks];
+        this.tshirtAnimationCallbacks = [];
+        this.loadTshirtAnimations(() => queued.forEach(cb => cb()));
+      });
+      return;
+    }
+
+    this.modelsLoading.tshirtAnimations = true;
+    if (onDone) this.tshirtAnimationCallbacks.push(onDone);
+
+    const loader = new GLTFLoader();
+    loader.load(
+      getAssetUrl('/models/tshirt-sizingtest.gltf'),
+      (animGltf) => {
+        const targetParent = this.tshirtPivot || this.gltfScene || this.scene;
+        const wavesMesh = animGltf.scene.getObjectByName('tshirt_waves');
+        const walkMesh = animGltf.scene.getObjectByName('tshirt_walking');
+
+        if (wavesMesh) {
+          this.tshirtWaves = wavesMesh;
+          targetParent.add(wavesMesh);
+          this.configureTshirtMesh(this.tshirtWaves, {
+            position: [7.041597, -0.387188, 0.135978],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            visible: false
+          });
         }
 
-        // 3. Walking Model animated runway stride (native meter coords centered at origin)
-        if (this.tshirtWalking) {
-          if (this.tshirtWalking.geometry && this.tshirtWalking.geometry.attributes.uv && !this.tshirtWalking.geometry.attributes.uv2) {
-            this.tshirtWalking.geometry.attributes.uv2 = this.tshirtWalking.geometry.attributes.uv;
-          }
-          this.tshirtWalking.material = this.shirtMaterial;
-          this.tshirtWalking.castShadow = false;
-          this.tshirtWalking.receiveShadow = false;
-          this.tshirtWalking.position.set(-7.923582, -0.137349, 0);
-          this.tshirtWalking.rotation.set(0, 0, 0);
-          this.tshirtWalking.scale.set(1, 1, 1);
-          this.tshirtWalking.visible = false;
+        if (walkMesh) {
+          this.tshirtWalking = walkMesh;
+          targetParent.add(walkMesh);
+          this.configureTshirtMesh(this.tshirtWalking, {
+            position: [-7.923582, -0.137349, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            visible: false
+          });
         }
 
-        // Setup animations
-        if (gltf.animations && gltf.animations.length > 0) {
-          this.mixer = new THREE.AnimationMixer(gltf.scene);
-          gltf.animations.forEach((clip) => {
+        if (animGltf.animations && animGltf.animations.length > 0) {
+          this.mixer = new THREE.AnimationMixer(this.gltfScene || targetParent);
+          animGltf.animations.forEach((clip) => {
             if (clip.name === 'tshirt_waves') {
               const action = this.mixer.clipAction(clip);
               action.setLoop(THREE.LoopRepeat, Infinity);
@@ -624,44 +693,27 @@ export class SceneManager {
           });
         }
 
-        this.scene.add(gltf.scene);
-        this.modelsLoaded.tshirt = true;
-        this.modelsLoading.tshirt = false;
-        this.setAnimationMode(this.animationMode);
-        this.applyGarmentTypeVisibility();
-        this.triggerLoadedIfReady();
-        this.auditSceneMaterialsAndStrayPieces();
-        this.inspectSceneMeshes('T-shirt Model Loaded: ' + this.garmentType);
+        animGltf.scene.traverse((child) => {
+          if (child.isMesh && child !== this.tshirtWaves && child !== this.tshirtWalking) {
+            if (child.geometry) child.geometry.dispose();
+          }
+        });
 
-        const cbs = [...this.tshirtCallbacks];
-        this.tshirtCallbacks = [];
+        this.modelsLoaded.tshirtAnimations = true;
+        this.modelsLoading.tshirtAnimations = false;
+        this.applyGarmentTypeVisibility();
+        this.markNeedsRender(12);
+
+        const cbs = [...this.tshirtAnimationCallbacks];
+        this.tshirtAnimationCallbacks = [];
         cbs.forEach(cb => cb());
       },
-      (xhr) => {
-        if (xhr && xhr.lengthComputable && xhr.total > 0) {
-          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-          this.loadProgress = pct;
-          if (this.onLoadProgress) this.onLoadProgress(pct);
-        }
-      },
+      undefined,
       (err) => {
-        console.warn('⚠️ GLTF apparel model load error, creating procedural garment fallback:', err);
-        if (!this.tshirtStatic) {
-          const fallbackGeo = ApparelMeshBuilder.createTShirtGeometry('oversized');
-          this.tshirtStatic = new THREE.Mesh(fallbackGeo, this.fabricMaterial || this.shirtMaterial);
-          this.tshirtStatic.name = 'tshirt_static';
-          this.tshirtStatic.position.set(0, -0.427445, 0);
-          this.tshirtStatic.scale.set(0.72, 0.72, 0.72);
-          this.tshirtStatic.visible = true;
-          this.tshirtOversizedGeometry = fallbackGeo;
-          this.tshirtRegularGeometry = this.createRegularFitGeometry(fallbackGeo);
-        }
-        this.modelsLoaded.tshirt = true;
-        this.modelsLoading.tshirt = false;
-        this.applyGarmentTypeVisibility();
-        this.triggerLoadedIfReady(true);
-        const cbs = [...this.tshirtCallbacks];
-        this.tshirtCallbacks = [];
+        console.warn('⚠️ On-demand tshirt animations load error:', err);
+        this.modelsLoading.tshirtAnimations = false;
+        const cbs = [...this.tshirtAnimationCallbacks];
+        this.tshirtAnimationCallbacks = [];
         cbs.forEach(cb => cb());
       }
     );
@@ -684,11 +736,7 @@ export class SceneManager {
     this.modelsLoading.regular_tee = true;
     if (onDone) this.regularTeeCallbacks.push(onDone);
 
-    const dracoLoader = new DRACOLoader();
-    const dracoPath = getAssetUrl('/draco/gltf/').split('?')[0].replace(/\/+$/, '') + '/';
-    dracoLoader.setDecoderPath(dracoPath);
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.setDRACOLoader(dracoLoader);
+    const gltfLoader = this.createDracoGLTFLoader();
 
     // Dedicated soft matte textile finish for regular t-shirt
     this.regularTeeMaterial = new THREE.MeshPhysicalMaterial({
@@ -2424,6 +2472,9 @@ export class SceneManager {
     if (this.tshirtWalking) {
       this.tshirtWalking.visible = showTshirtMeshes && (this.animationMode === 'walking' || this.animationMode === 'rotate_walk');
     }
+    if (showTshirtMeshes && isWalkingOrWaves && !this.modelsLoaded.tshirtAnimations && !this.modelsLoading.tshirtAnimations) {
+      this.loadTshirtAnimations(() => this.setAnimationMode(this.animationMode));
+    }
 
     // Upper body oversized t-shirt scaling & fit geometry
     if (this.tshirtStatic && isOversizedTshirtFamily) {
@@ -2772,8 +2823,9 @@ export class SceneManager {
     this.cameraAnimationMode = 'none';
 
     // Ensure animated apparel assets are ready when walking or waves animation is requested
-    if ((mode === 'walking' || mode === 'rotate_walk' || mode === 'waves') && !this.modelsLoaded.tshirt) {
-      this.loadTshirtModel(() => {
+    const isHoodieFamily = (this.garmentType === 'hoodie' || this.garmentType === 'zip_hoodie');
+    if ((mode === 'walking' || mode === 'rotate_walk' || mode === 'waves') && !isHoodieFamily && !this.modelsLoaded.tshirtAnimations) {
+      this.loadTshirtAnimations(() => {
         this.setAnimationMode(this.animationMode);
       });
       return;

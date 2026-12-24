@@ -1,17 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Maximize2, Minimize2, CheckCircle, Shirt, Video, Move, Hand, ZoomIn, ZoomOut, Loader2, Film, StopCircle } from 'lucide-react';
-import { SidebarLeft } from './components/SidebarLeft';
-import { PositionGuide } from './components/PositionGuide';
-import { ExportPanel } from './components/ExportPanel';
-import { ProductsCatalogModal } from './components/ProductsCatalogModal';
-import { GetStartedModal } from './components/GetStartedModal';
-import { ProjectsModal } from './components/ProjectsModal';
-import { StaticGarmentView } from './components/StaticGarmentView';
 import { LandingPage } from './components/LandingPage';
-import { HeaderNav } from './components/HeaderNav';
-import { MobileBottomNav } from './components/MobileBottomNav';
-import { SceneManager } from './three/SceneManager';
 import { ProjectManager } from './utils/projectManager';
+
+const SidebarLeft = lazy(() => import('./components/SidebarLeft').then((m) => ({ default: m.SidebarLeft })));
+const PositionGuide = lazy(() => import('./components/PositionGuide').then((m) => ({ default: m.PositionGuide })));
+const ExportPanel = lazy(() => import('./components/ExportPanel').then((m) => ({ default: m.ExportPanel })));
+const ProductsCatalogModal = lazy(() => import('./components/ProductsCatalogModal').then((m) => ({ default: m.ProductsCatalogModal })));
+const GetStartedModal = lazy(() => import('./components/GetStartedModal').then((m) => ({ default: m.GetStartedModal })));
+const ProjectsModal = lazy(() => import('./components/ProjectsModal').then((m) => ({ default: m.ProjectsModal })));
+const StaticGarmentView = lazy(() => import('./components/StaticGarmentView').then((m) => ({ default: m.StaticGarmentView })));
+const HeaderNav = lazy(() => import('./components/HeaderNav').then((m) => ({ default: m.HeaderNav })));
+const MobileBottomNav = lazy(() => import('./components/MobileBottomNav').then((m) => ({ default: m.MobileBottomNav })));
 
 const garmentNameMap = {
   oversized_tee: 'Oversized Tee',
@@ -199,79 +199,71 @@ export default function App() {
     }
   }, [asyncExportState.status]);
 
-  // Initialize Three.js Scene early for instantaneous studio launch (0ms delay)
+  // Initialize Three.js Scene strictly when entering 3D Studio (keeps Landing Page & Login instant!)
   useEffect(() => {
-    if (!containerRef.current || sceneManagerRef.current) return;
+    if (currentPage !== 'studio' || !containerRef.current || sceneManagerRef.current) return;
+    let cancelled = false;
+    let createdSm = null;
 
-    const sm = new SceneManager(
-      containerRef.current,
-      () => {
-        setLoadProgress(100);
-        setIsLoaded(true);
-      },
-      garmentType
-    );
+    import('./three/SceneManager').then(({ SceneManager }) => {
+      if (cancelled || !containerRef.current || sceneManagerRef.current) return;
 
-    sm.onLoadProgress = (pct) => {
-      setLoadProgress(pct);
-    };
+      const sm = new SceneManager(
+        containerRef.current,
+        () => {
+          setLoadProgress(100);
+          setIsLoaded(true);
+        },
+        garmentType
+      );
+      createdSm = sm;
 
-    sm.onGarmentLoading = (loading, type) => {
-      setIsGarmentLoading(loading);
-      if (type) setPendingGarmentType(type);
-      if (!loading) setPendingGarmentType(null);
-    };
+      sm.onLoadProgress = (pct) => {
+        setLoadProgress(pct);
+      };
 
-    sm.onTurntableAutoPause = () => {
-      setAnimationMode('static');
-    };
+      sm.onGarmentLoading = (loading, type) => {
+        setIsGarmentLoading(loading);
+        if (type) setPendingGarmentType(type);
+        if (!loading) setPendingGarmentType(null);
+      };
 
-    sm.onDesignGestureModeChange = (mode) => {
-      setDesignGestureMode(mode);
-    };
+      sm.onTurntableAutoPause = () => {
+        setAnimationMode('static');
+      };
 
-    sm.onInteractionModeChange = (mode) => {
-      setInteractionMode(mode);
-    };
+      sm.onDesignGestureModeChange = (mode) => {
+        setDesignGestureMode(mode);
+      };
 
-    sceneManagerRef.current = sm;
-    window.__SCENE_MANAGER__ = sm;
-    setDesignManager(sm.designManager);
+      sm.onInteractionModeChange = (mode) => {
+        setInteractionMode(mode);
+      };
 
-    if (garmentColor) sm.setGarmentColor(garmentColor, true);
-    if (customBackground) sm.setCustomBackground(customBackground);
-    if (backdropMode) sm.setupLighting(backdropMode);
-    if (animationMode) sm.setAnimationMode(animationMode);
-    if (walkSpeed) sm.setWalkSpeed(walkSpeed);
-    if (acidWash) sm.setAcidWash(acidWash);
-    if (puffPrint) sm.setPuffPrint(puffPrint);
+      sceneManagerRef.current = sm;
+      window.__SCENE_MANAGER__ = sm;
+      setDesignManager(sm.designManager);
 
-    // Restore shared design layers if URL contains design payload
-    if (initialDesignPayload?.l && Array.isArray(initialDesignPayload.l)) {
-      initialDesignPayload.l.forEach((item) => {
-        if (item.t === 'text') {
-          sm.designManager.addLayer({
-            type: 'text',
-            side: item.s || 'front',
-            text: item.txt || 'CUSTOM TEXT',
-            textColor: item.tc || '#000000',
-            fontSize: item.fs || 12,
-            fontFamily: item.ff || 'Roboto',
-            x: item.x || (item.s === 'back' ? 1528 : 480),
-            y: item.y || 920,
-            scale: item.sc || 1.0,
-            rotation: item.r || 0,
-            opacity: item.op || 1.0,
-            printType: item.pt || 'screen'
-          });
-        } else if (item.t === 'image' && item.img) {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
+      if (garmentColor) sm.setGarmentColor(garmentColor, true);
+      if (customBackground) sm.setCustomBackground(customBackground);
+      if (backdropMode) sm.setupLighting(backdropMode);
+      if (lightingRig || lightingAngle) sm.setLightingRig?.(lightingRig, lightingAngle);
+      if (animationMode) sm.setAnimationMode(animationMode);
+      if (walkSpeed) sm.setWalkSpeed(walkSpeed);
+      if (acidWash) sm.setAcidWash(acidWash);
+      if (puffPrint) sm.setPuffPrint(puffPrint);
+
+      // Restore shared design layers if URL contains design payload
+      if (initialDesignPayload?.l && Array.isArray(initialDesignPayload.l)) {
+        initialDesignPayload.l.forEach((item) => {
+          if (item.t === 'text') {
             sm.designManager.addLayer({
-              type: 'image',
+              type: 'text',
               side: item.s || 'front',
-              image: img,
+              text: item.txt || 'CUSTOM TEXT',
+              textColor: item.tc || '#000000',
+              fontSize: item.fs || 12,
+              fontFamily: item.ff || 'Roboto',
               x: item.x || (item.s === 'back' ? 1528 : 480),
               y: item.y || 920,
               scale: item.sc || 1.0,
@@ -279,24 +271,43 @@ export default function App() {
               opacity: item.op || 1.0,
               printType: item.pt || 'screen'
             });
-          };
-          img.src = item.img;
-        }
-      });
-    }
+          } else if (item.t === 'image' && item.img) {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              sm.designManager.addLayer({
+                type: 'image',
+                side: item.s || 'front',
+                image: img,
+                x: item.x || (item.s === 'back' ? 1528 : 480),
+                y: item.y || 920,
+                scale: item.sc || 1.0,
+                rotation: item.r || 0,
+                opacity: item.op || 1.0,
+                printType: item.pt || 'screen'
+              });
+            };
+            img.src = item.img;
+          }
+        });
+      }
 
-    if (currentPage === 'landing' || viewMode !== '3d') {
-      sm.pause();
-    }
+      if (viewMode !== '3d') {
+        sm.pause();
+      }
+    });
 
     return () => {
-      sm.dispose();
-      sceneManagerRef.current = null;
-      window.__SCENE_MANAGER__ = null;
-      setDesignManager(null);
-      setIsLoaded(false);
+      cancelled = true;
+      if (createdSm) {
+        createdSm.dispose();
+        sceneManagerRef.current = null;
+        window.__SCENE_MANAGER__ = null;
+        setDesignManager(null);
+        setIsLoaded(false);
+      }
     };
-  }, []);
+  }, [currentPage]);
 
   // Pause/resume WebGL rendering when switching between landing and studio, or changing viewMode
   useEffect(() => {
@@ -971,22 +982,24 @@ export default function App() {
 
       {/* Flat Studio View (Active when user chooses 2D mode in Studio) */}
       {currentPage === 'studio' && viewMode === '2d' && (
-        <StaticGarmentView
-          garmentType={garmentType}
-          garmentColor={garmentColor}
-          designManager={designManager}
-          sceneManager={sceneManagerRef.current}
-          onSwitchTo3D={() => setViewMode('3d')}
-          backdropMode={backdropMode}
-          customBackground={customBackground}
-          customBgImage={customBackground}
-          backgroundBlur={backgroundBlur}
-          activeSide={activeSide}
-          onSideChange={handleSideChange}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onOpenExport={handleOpenExport}
-        />
+        <Suspense fallback={null}>
+          <StaticGarmentView
+            garmentType={garmentType}
+            garmentColor={garmentColor}
+            designManager={designManager}
+            sceneManager={sceneManagerRef.current}
+            onSwitchTo3D={() => setViewMode('3d')}
+            backdropMode={backdropMode}
+            customBackground={customBackground}
+            customBgImage={customBackground}
+            backgroundBlur={backgroundBlur}
+            activeSide={activeSide}
+            onSideChange={handleSideChange}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onOpenExport={handleOpenExport}
+          />
+        </Suspense>
       )}
 
       {/* Loading Overlay (Initial Studio Load with real progress across fast & slow networks) */}
@@ -1036,7 +1049,7 @@ export default function App() {
 
       {/* Studio UI Controls (Top Menu Bar, Sidebar, Position Guide) */}
       {currentPage === 'studio' && (
-        <>
+        <Suspense fallback={null}>
           {/* Top Menu Bar: Rotate, Design Drag, Camera Presets, Static / 360 Turntable - Strictly in 3D Mode */}
           {viewMode === '3d' && (
             <HeaderNav
@@ -1357,37 +1370,39 @@ export default function App() {
           </div>
         );
       })()}
-      </>
+      </Suspense>
       )}
 
       {/* Products & Garment Blanks Catalog Modal */}
-      <ProductsCatalogModal
-        isOpen={productsCatalogOpen}
-        onClose={() => setProductsCatalogOpen(false)}
-        currentGarmentType={garmentType}
-        onSelectGarment={handleGarmentTypeChange}
-        onGetStarted={() => setGetStartedOpen(true)}
-      />
+      {(productsCatalogOpen || getStartedOpen || projectsModalOpen) && (
+        <Suspense fallback={null}>
+          <ProductsCatalogModal
+            isOpen={productsCatalogOpen}
+            onClose={() => setProductsCatalogOpen(false)}
+            currentGarmentType={garmentType}
+            onSelectGarment={handleGarmentTypeChange}
+            onGetStarted={() => setGetStartedOpen(true)}
+          />
 
-      {/* Get Started Quick Onboarding Modal */}
-      <GetStartedModal
-        isOpen={getStartedOpen}
-        onClose={() => setGetStartedOpen(false)}
-        currentGarmentType={garmentType}
-        onSelectGarment={handleGarmentTypeChange}
-        onTriggerUploadFront={handleTriggerUploadFront}
-        onOpenCatalog={() => setProductsCatalogOpen(true)}
-      />
+          <GetStartedModal
+            isOpen={getStartedOpen}
+            onClose={() => setGetStartedOpen(false)}
+            currentGarmentType={garmentType}
+            onSelectGarment={handleGarmentTypeChange}
+            onTriggerUploadFront={handleTriggerUploadFront}
+            onOpenCatalog={() => setProductsCatalogOpen(true)}
+          />
 
-      {/* Local Projects & Saved Designs Manager Modal */}
-      <ProjectsModal
-        isOpen={projectsModalOpen}
-        onClose={() => setProjectsModalOpen(false)}
-        onLoadProject={handleLoadProject}
-        onSaveCurrentProject={handleSaveCurrentProject}
-        currentGarmentType={garmentType}
-        currentGarmentColor={garmentColor}
-      />
+          <ProjectsModal
+            isOpen={projectsModalOpen}
+            onClose={() => setProjectsModalOpen(false)}
+            onLoadProject={handleLoadProject}
+            onSaveCurrentProject={handleSaveCurrentProject}
+            currentGarmentType={garmentType}
+            currentGarmentColor={garmentColor}
+          />
+        </Suspense>
+      )}
 
     </div>
   );
