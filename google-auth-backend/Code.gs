@@ -8,7 +8,7 @@
  */
 
 const PLAIN_TXT_FILE_ID = '1oxgt8lQb_BNuYzb3Y6j1pzJPyEkmMJdm';
-const GOOGLE_CLIENT_ID = 'REPLACE_WITH_YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
+const GOOGLE_CLIENT_ID = '139643066883-v12oao2h2pahq78l69etu2svan85hulb.apps.googleusercontent.com';
 
 function jsonOut(obj) {
   return ContentService

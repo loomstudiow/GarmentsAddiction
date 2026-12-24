@@ -5,10 +5,12 @@
  */
 
 export const GOOGLE_CLIENT_ID =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) || '';
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) ||
+  '139643066883-v12oao2h2pahq78l69etu2svan85hulb.apps.googleusercontent.com';
 
 export const GOOGLE_AUTH_BACKEND_URL =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_AUTH_BACKEND_URL) || '';
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_AUTH_BACKEND_URL) ||
+  'https://script.google.com/macros/s/AKfycbzilFyEbxIiclS9hGUTdol3cKRm9_Fyk7GtUsmHb8fb3jknNFLTdCFIuNMvweAslXYBsw/exec';
 
 export const ADMIN_CONTACT_EMAIL =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ADMIN_CONTACT) || 'loomstudiow@gmail.com';
