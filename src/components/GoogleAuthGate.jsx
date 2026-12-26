@@ -5,7 +5,7 @@ import {
   WifiOff,
   Loader2,
   Lock,
-  Laptop,
+  Mail,
   LogOut,
   AlertTriangle
 } from 'lucide-react';
@@ -18,13 +18,11 @@ import {
   authenticateWithGoogleCredential,
   restoreAndVerifyOnlineSession,
   getFastCachedSession,
-  clearAuthSession,
-  computeDeviceSignature
+  clearAuthSession
 } from '../utils/googleAuth';
 
 const AuthContext = createContext({
   user: null,
-  deviceCode: '',
   signOut: () => {}
 });
 
@@ -35,17 +33,16 @@ export function useGoogleAuth() {
 export function GoogleAuthGate({ children }) {
   const [authState, setAuthState] = useState(() => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return { status: 'offline', deviceCode: '' };
+      return { status: 'offline' };
     }
     const fast = getFastCachedSession();
     if (fast) {
       return {
         status: 'authenticated',
-        session: fast,
-        deviceCode: fast.deviceCode || ''
+        session: fast
       };
     }
-    return { status: 'checking', deviceCode: '' };
+    return { status: 'checking' };
   });
   const [errorMsg, setErrorMsg] = useState('');
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -60,8 +57,7 @@ export function GoogleAuthGate({ children }) {
       setAuthState(result);
       if (result.error) setErrorMsg(result.error);
     } catch (err) {
-      const sys = await computeDeviceSignature().catch(() => ({ deviceCode: '' }));
-      setAuthState({ status: 'unauthenticated', ...sys });
+      setAuthState({ status: 'unauthenticated' });
     }
   };
 
@@ -101,13 +97,12 @@ export function GoogleAuthGate({ children }) {
               const session = await authenticateWithGoogleCredential(response.credential);
               setAuthState({
                 status: 'authenticated',
-                session,
-                deviceCode: session.deviceCode
+                session
               });
             } catch (err) {
               const msg = err?.message || 'Access denied. Contact admin.';
               setErrorMsg(msg);
-              if (err?.code === 'RESELL_BLOCKED' || err?.code === 'ACCESS_DENIED') {
+              if (err?.code === 'ACCESS_DENIED') {
                 setAuthState((prev) => ({
                   ...prev,
                   status: 'blocked',
@@ -140,11 +135,10 @@ export function GoogleAuthGate({ children }) {
     };
   }, [authState.status]);
 
-  const handleSignOut = async () => {
+  const handleSignOut = () => {
     clearAuthSession();
     setErrorMsg('');
-    const sys = await computeDeviceSignature().catch(() => ({ deviceCode: '' }));
-    setAuthState({ status: 'unauthenticated', ...sys });
+    setAuthState({ status: 'unauthenticated' });
   };
 
   if (authState.status === 'checking') {
@@ -154,7 +148,7 @@ export function GoogleAuthGate({ children }) {
           <Loader2 className="size-6 text-brand-600 dark:text-brand-400 animate-spin" />
         </div>
         <p className="text-sm font-bold tracking-wide">Verifying Google Access...</p>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Checking Drive permission &amp; device session</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Checking Google email permission</p>
       </div>
     );
   }
@@ -187,7 +181,6 @@ export function GoogleAuthGate({ children }) {
       <AuthContext.Provider
         value={{
           user: authState.session.user,
-          deviceCode: authState.session.deviceCode || authState.deviceCode || '',
           signOut: handleSignOut
         }}
       >
@@ -209,9 +202,7 @@ export function GoogleAuthGate({ children }) {
                 Access Denied
               </span>
               <h1 className="text-base font-extrabold leading-tight">
-                {authState.code === 'RESELL_BLOCKED'
-                  ? 'Resell not allowed, contact admin.'
-                  : 'Unauthorized Google Account'}
+                Unauthorized Google Account
               </h1>
             </div>
           </div>
@@ -219,20 +210,16 @@ export function GoogleAuthGate({ children }) {
           <div className="rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-500/20 p-4 text-xs text-red-800 dark:text-red-200 leading-relaxed space-y-1.5">
             <p className="font-semibold flex items-center gap-1.5">
               <AlertTriangle className="size-3.5 shrink-0" />
-              <span>Google Drive &amp; Anti-Resell Protection</span>
+              <span>Google Email Verification</span>
             </p>
             <p>
               {authState.error ||
                 errorMsg ||
-                'Only Google accounts explicitly shared on plain.txt by the admin may access this studio, limited to one registered device.'}
+                'Only Google email addresses granted access to plain.txt by the admin may access this studio.'}
             </p>
           </div>
 
           <div className="rounded-2xl bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/10 p-3.5 text-[11px] space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-gray-500 dark:text-gray-400">System ID</span>
-              <span className="font-mono font-bold">{authState.deviceCode || 'UNKNOWN'}</span>
-            </div>
             <div className="flex items-center justify-between">
               <span className="text-gray-500 dark:text-gray-400">Admin Contact</span>
               <span className="font-semibold text-brand-600 dark:text-brand-400">{ADMIN_CONTACT_EMAIL}</span>
@@ -268,18 +255,12 @@ export function GoogleAuthGate({ children }) {
 
         <div className="rounded-2xl bg-indigo-50 dark:bg-brand-500/10 border border-indigo-200 dark:border-brand-500/25 p-3.5 text-xs space-y-1.5">
           <div className="flex items-center gap-1.5 font-bold text-indigo-700 dark:text-brand-300">
-            <Laptop className="size-3.5 shrink-0" />
-            <span>Google Drive Access Verification</span>
+            <Mail className="size-3.5 shrink-0" />
+            <span>Google Email Access Verification</span>
           </div>
           <p className="text-[11px] text-gray-700 dark:text-gray-300 leading-relaxed">
-            Sign in with the exact Google account that was granted access to <code className="font-mono font-bold">plain.txt</code> on Google Drive. Sharing or reselling access across other accounts or devices is blocked.
+            Sign in with a Google email address granted access to <code className="font-mono font-bold">plain.txt</code> on Google Drive. Once verified, you can sign in from any device.
           </p>
-          {authState.deviceCode && (
-            <div className="pt-1 flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400 font-mono">
-              <span>System ID:</span>
-              <span className="font-bold text-gray-900 dark:text-white">{authState.deviceCode}</span>
-            </div>
-          )}
         </div>
 
         {errorMsg && (
@@ -303,7 +284,7 @@ export function GoogleAuthGate({ children }) {
             {isSigningIn ? (
               <div className="flex items-center gap-2 text-xs font-bold text-brand-600 dark:text-brand-400 py-2">
                 <Loader2 className="size-4 animate-spin" />
-                <span>Verifying Google Drive access...</span>
+                <span>Verifying Google email access...</span>
               </div>
             ) : (
               <div ref={googleBtnRef} id="ga-google-signin-btn" className="min-h-[44px] flex items-center justify-center" />
@@ -314,7 +295,7 @@ export function GoogleAuthGate({ children }) {
         <div className="pt-2 flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400 border-t border-gray-200 dark:border-white/10">
           <span className="inline-flex items-center gap-1">
             <ShieldCheck className="size-3.5 text-emerald-500" />
-            <span>Anti-Resell Google Auth</span>
+            <span>Google Email Verified</span>
           </span>
           <span>Need access? {ADMIN_CONTACT_EMAIL}</span>
         </div>

@@ -5,9 +5,6 @@ import {
 } from '../config/authConfig';
 
 const SESSION_KEY = 'ga_google_auth_session_v1';
-const LOCAL_LOCK_KEY = 'ga_google_device_lock_v1';
-const DEVICE_SIG_CACHE_KEY = 'ga_device_sig_v1';
-let memoryDeviceSig = null;
 
 function bytesToHex(buffer) {
   return Array.from(new Uint8Array(buffer))
@@ -19,96 +16,6 @@ export async function sha256Hex(input) {
   const encoded = new TextEncoder().encode(String(input || ''));
   const digest = await crypto.subtle.digest('SHA-256', encoded);
   return bytesToHex(digest);
-}
-
-function getWebGLSignature() {
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-    if (!gl) return { vendor: 'no-webgl', renderer: 'no-webgl' };
-    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-    const vendor = debugInfo
-      ? String(gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) || '')
-      : String(gl.getParameter(gl.VENDOR) || '');
-    const renderer = debugInfo
-      ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '')
-      : String(gl.getParameter(gl.RENDERER) || '');
-    return { vendor, renderer };
-  } catch (e) {
-    return { vendor: 'err', renderer: 'err' };
-  }
-}
-
-function getCanvasRasterSignature() {
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = 240;
-    canvas.height = 48;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return 'no-2d';
-    ctx.textBaseline = 'top';
-    ctx.font = '14px sans-serif';
-    ctx.fillStyle = '#14151a';
-    ctx.fillRect(0, 0, 240, 48);
-    ctx.fillStyle = '#4258d8';
-    ctx.fillText('GarmentsAddiction-OnlineAuth-v1', 8, 12);
-    ctx.strokeStyle = '#10b981';
-    ctx.beginPath();
-    ctx.arc(200, 24, 14, 0, Math.PI * 2);
-    ctx.stroke();
-    return canvas.toDataURL();
-  } catch (e) {
-    return 'no-canvas';
-  }
-}
-
-/**
- * Computes a stable hardware/browser fingerprint to detect credential sharing across devices.
- */
-export async function computeDeviceSignature() {
-  if (memoryDeviceSig) return memoryDeviceSig;
-  try {
-    const cached = sessionStorage.getItem(DEVICE_SIG_CACHE_KEY);
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (parsed?.systemHash && parsed?.deviceCode) {
-        memoryDeviceSig = parsed;
-        return parsed;
-      }
-    }
-  } catch (e) {}
-
-  const gl = getWebGLSignature();
-  const screenW = typeof screen !== 'undefined' ? screen.width : 0;
-  const screenH = typeof screen !== 'undefined' ? screen.height : 0;
-  const dims = [screenW, screenH].sort((a, b) => a - b);
-
-  const traits = {
-    platform: typeof navigator !== 'undefined' ? (navigator.platform || '') : '',
-    cores: typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 0) : 0,
-    memory: typeof navigator !== 'undefined' ? (navigator.deviceMemory || 0) : 0,
-    touch: typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0,
-    screenMin: dims[0],
-    screenMax: dims[1],
-    colorDepth: typeof screen !== 'undefined' ? (screen.colorDepth || 0) : 0,
-    tz: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-    lang: typeof navigator !== 'undefined' ? (navigator.language || '') : '',
-    glVendor: gl.vendor,
-    glRenderer: gl.renderer,
-    canvasSig: getCanvasRasterSignature()
-  };
-
-  const systemHash = await sha256Hex(JSON.stringify(traits));
-  const shortHex = systemHash.slice(0, 12).toUpperCase();
-  const deviceCode = `SYS-${shortHex.slice(0, 4)}-${shortHex.slice(4, 8)}-${shortHex.slice(8, 12)}`;
-  const deviceLabel = `${traits.platform || 'Web'} · ${(gl.renderer || 'WebGL').slice(0, 48)}`;
-
-  const deviceSig = { systemHash, deviceCode, deviceLabel };
-  memoryDeviceSig = deviceSig;
-  try {
-    sessionStorage.setItem(DEVICE_SIG_CACHE_KEY, JSON.stringify(deviceSig));
-  } catch (e) {}
-  return deviceSig;
 }
 
 let gsiScriptPromise = null;
@@ -223,19 +130,18 @@ function readAuthSession() {
 }
 
 /**
- * Verifies Google Sign-In token online, enforces Google Drive plain.txt / allowlist access,
- * and locks the session to the current device to prevent reselling.
+ * Verifies Google Sign-In token online and enforces Google Drive plain.txt / allowlist email access
+ * across any device.
  */
 export async function authenticateWithGoogleCredential(idToken) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error('Internet connection required to sign in.');
   }
 
-  const sys = await computeDeviceSignature();
   const backendUrl = String(GOOGLE_AUTH_BACKEND_URL || '').trim();
 
   // When Apps Script backend is configured, decode JWT locally for UI metadata and let Apps Script
-  // perform the single authoritative oauth2.googleapis.com/tokeninfo + Drive check (saves 1 network round-trip!)
+  // perform the single authoritative oauth2.googleapis.com/tokeninfo + Drive email check.
   let googleUser = null;
   if (backendUrl) {
     const claims = parseJwtPayload(idToken);
@@ -257,7 +163,7 @@ export async function authenticateWithGoogleCredential(idToken) {
     googleUser = await verifyGoogleIdTokenOnline(idToken);
   }
 
-  // 1. Live Google Drive (plain.txt) & 1-device check via Apps Script backend
+  // 1. Live Google Drive (plain.txt) email check via Apps Script backend
   if (backendUrl) {
     let resp;
     try {
@@ -266,10 +172,7 @@ export async function authenticateWithGoogleCredential(idToken) {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'verify',
-          idToken,
-          systemHash: sys.systemHash,
-          deviceCode: sys.deviceCode,
-          deviceLabel: sys.deviceLabel
+          idToken
         })
       });
     } catch (netErr) {
@@ -279,9 +182,9 @@ export async function authenticateWithGoogleCredential(idToken) {
     const payload = await resp.json().catch(() => ({}));
     if (!resp.ok || !payload?.allowed) {
       const err = new Error(
-        payload?.error || 'Resell not allowed. Request access to plain.txt from admin.'
+        payload?.error || 'Access denied. Your Google email is not authorized on plain.txt.'
       );
-      err.code = payload?.code || 'RESELL_BLOCKED';
+      err.code = payload?.code || 'ACCESS_DENIED';
       throw err;
     }
 
@@ -291,15 +194,13 @@ export async function authenticateWithGoogleCredential(idToken) {
         ...googleUser,
         role: payload.role || 'viewer'
       },
-      systemHash: sys.systemHash,
-      deviceCode: sys.deviceCode,
       verifiedAt: Date.now()
     };
     saveAuthSession(session);
     return session;
   }
 
-  // 2. Fallback: Check baked-in SHA-256 Authorized Email Hash Allowlist + local account lock
+  // 2. Fallback: Check baked-in SHA-256 Authorized Email Hash Allowlist
   const emailHash = await sha256Hex(googleUser.email);
   if (!Array.isArray(AUTHORIZED_EMAIL_HASHES) || AUTHORIZED_EMAIL_HASHES.length === 0) {
     const err = new Error(
@@ -311,37 +212,15 @@ export async function authenticateWithGoogleCredential(idToken) {
 
   if (!AUTHORIZED_EMAIL_HASHES.includes(emailHash)) {
     const err = new Error(
-      'Access denied. Only users granted access to plain.txt can use this app — resell not allowed, contact admin.'
+      'Access denied. Only Google email addresses granted access to plain.txt can use this app.'
     );
     err.code = 'ACCESS_DENIED';
     throw err;
   }
 
-  // Enforce local 1-account lock per browser device
-  try {
-    const existingLockRaw = localStorage.getItem(LOCAL_LOCK_KEY);
-    if (existingLockRaw) {
-      const existingLock = JSON.parse(existingLockRaw);
-      if (existingLock.emailHash && existingLock.emailHash !== emailHash) {
-        const err = new Error('Resell not allowed, contact admin. This device is locked to another Google account.');
-        err.code = 'RESELL_BLOCKED';
-        throw err;
-      }
-    } else {
-      localStorage.setItem(
-        LOCAL_LOCK_KEY,
-        JSON.stringify({ emailHash, systemHash: sys.systemHash, lockedAt: Date.now() })
-      );
-    }
-  } catch (e) {
-    if (e?.code === 'RESELL_BLOCKED') throw e;
-  }
-
   const session = {
     idToken,
     user: googleUser,
-    systemHash: sys.systemHash,
-    deviceCode: sys.deviceCode,
     verifiedAt: Date.now()
   };
   saveAuthSession(session);
@@ -364,15 +243,6 @@ export function getFastCachedSession() {
   if (claims?.exp && Number(claims.exp) * 1000 <= Date.now()) {
     return null;
   }
-  try {
-    const cachedSigRaw = sessionStorage.getItem(DEVICE_SIG_CACHE_KEY);
-    if (cachedSigRaw) {
-      const cachedSig = JSON.parse(cachedSigRaw);
-      if (cachedSig?.systemHash && saved.systemHash && cachedSig.systemHash !== saved.systemHash) {
-        return null;
-      }
-    }
-  } catch (e) {}
   return saved;
 }
 
@@ -384,22 +254,20 @@ export async function restoreAndVerifyOnlineSession() {
     return { status: 'offline' };
   }
 
-  const sys = await computeDeviceSignature();
   const saved = readAuthSession();
   if (!saved || !saved.idToken) {
-    return { status: 'unauthenticated', ...sys };
+    return { status: 'unauthenticated' };
   }
 
   try {
     const verifiedSession = await authenticateWithGoogleCredential(saved.idToken);
-    return { status: 'authenticated', session: verifiedSession, ...sys };
+    return { status: 'authenticated', session: verifiedSession };
   } catch (err) {
     clearAuthSession();
     return {
-      status: err?.code === 'RESELL_BLOCKED' || err?.code === 'ACCESS_DENIED' ? 'blocked' : 'unauthenticated',
+      status: err?.code === 'ACCESS_DENIED' ? 'blocked' : 'unauthenticated',
       error: err?.message,
-      code: err?.code,
-      ...sys
+      code: err?.code
     };
   }
 }

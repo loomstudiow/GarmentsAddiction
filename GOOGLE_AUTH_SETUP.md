@@ -4,7 +4,7 @@ Your workflow:
 1. Create a file named **`plain.txt`** on your Google Drive containing your live website URL:
    `https://loomstudiow.github.io/GarmentsAddiction/`
 2. Share **`plain.txt`** **only** with the buyer's Gmail address when they request access (tip: in Google Drive Share settings -> Gear icon -> uncheck *"Viewers and commenters can see the option to download, print, and copy"*).
-3. Set up the two free Google pieces below so **only accounts on `plain.txt`** can log into the website, and each account locks to **1 device** to stop reselling:
+3. Set up the two free Google pieces below so **only Google email accounts granted access on `plain.txt`** can log into the website from any device:
 
 ---
 
@@ -40,8 +40,7 @@ Go to **Settings -> Secrets and variables -> Actions -> Variables -> New reposit
 - `VITE_ADMIN_CONTACT` = your support email (e.g. `loomstudiow@gmail.com`)
 
 Push or re-run the **Deploy to GitHub Pages** workflow! From now on:
-- Granting someone access to `plain.txt` in Google Drive automatically allows their Google account to sign in.
+- Granting someone access to `plain.txt` in Google Drive automatically allows their Google email to sign in from any device.
 - Removing them from `plain.txt` in Google Drive immediately revokes their website access.
-- Sharing a Gmail login on a second computer/phone throws **"Resell not allowed, contact admin."**
 
 *(Optional extra layer: you can also bake SHA-256 email hashes directly into `src/config/authConfig.js` with `npm run auth:allow add buyer@gmail.com`.)*
