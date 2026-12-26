@@ -215,7 +215,7 @@ export function GoogleAuthGate({ children }) {
             <p>
               {authState.error ||
                 errorMsg ||
-                'Only Google email addresses granted access to plain.txt by the admin may access this studio.'}
+                'Only Google email addresses granted access to the shared Google Doc by the admin may access this studio.'}
             </p>
           </div>
 
@@ -259,7 +259,7 @@ export function GoogleAuthGate({ children }) {
             <span>Google Email Access Verification</span>
           </div>
           <p className="text-[11px] text-gray-700 dark:text-gray-300 leading-relaxed">
-            Sign in with a Google email address granted access to <code className="font-mono font-bold">plain.txt</code> on Google Drive. Once verified, you can sign in from any device.
+            Sign in with a Google email address granted access to the shared <span className="font-bold">Google Doc</span> on Google Drive. Once verified, you can sign in from any device.
           </p>
         </div>
 
@@ -275,8 +275,7 @@ export function GoogleAuthGate({ children }) {
             <p className="font-extrabold">Admin Setup Required</p>
             <p className="text-[11px] leading-relaxed">
               Add <code className="font-mono font-bold">VITE_GOOGLE_CLIENT_ID</code> and{' '}
-              <code className="font-mono font-bold">VITE_GOOGLE_AUTH_BACKEND_URL</code> (connected to your Google Drive{' '}
-              <code className="font-mono font-bold">plain.txt</code>) in <code className="font-mono">.env.local</code> or GitHub Repository Variables to enable Google Sign-In.
+              <code className="font-mono font-bold">VITE_GOOGLE_AUTH_BACKEND_URL</code> (connected to your Google Drive access Doc) in <code className="font-mono">.env.local</code> or GitHub Repository Variables to enable Google Sign-In.
             </p>
           </div>
         ) : (

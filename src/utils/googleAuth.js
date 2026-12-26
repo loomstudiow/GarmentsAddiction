@@ -130,7 +130,7 @@ function readAuthSession() {
 }
 
 /**
- * Verifies Google Sign-In token online and enforces Google Drive plain.txt / allowlist email access
+ * Verifies Google Sign-In token online and enforces Google Drive / allowlist email access
  * across any device.
  */
 export async function authenticateWithGoogleCredential(idToken) {
@@ -163,7 +163,7 @@ export async function authenticateWithGoogleCredential(idToken) {
     googleUser = await verifyGoogleIdTokenOnline(idToken);
   }
 
-  // 1. Live Google Drive (plain.txt) email check via Apps Script backend
+  // 1. Live Google Drive email check via Apps Script backend
   if (backendUrl) {
     let resp;
     try {
@@ -182,7 +182,7 @@ export async function authenticateWithGoogleCredential(idToken) {
     const payload = await resp.json().catch(() => ({}));
     if (!resp.ok || !payload?.allowed) {
       const err = new Error(
-        payload?.error || 'Access denied. Your Google email is not authorized on plain.txt.'
+        payload?.error || 'Access denied. Your Google email is not authorized on the shared Google Doc.'
       );
       err.code = payload?.code || 'ACCESS_DENIED';
       throw err;
@@ -204,7 +204,7 @@ export async function authenticateWithGoogleCredential(idToken) {
   const emailHash = await sha256Hex(googleUser.email);
   if (!Array.isArray(AUTHORIZED_EMAIL_HASHES) || AUTHORIZED_EMAIL_HASHES.length === 0) {
     const err = new Error(
-      'Access verification backend is not configured yet. Connect Google Apps Script for plain.txt or add approved emails.'
+      'Access verification backend is not configured yet. Connect Google Apps Script for your Google Doc or add approved emails.'
     );
     err.code = 'AUTH_NOT_CONFIGURED';
     throw err;
@@ -212,7 +212,7 @@ export async function authenticateWithGoogleCredential(idToken) {
 
   if (!AUTHORIZED_EMAIL_HASHES.includes(emailHash)) {
     const err = new Error(
-      'Access denied. Only Google email addresses granted access to plain.txt can use this app.'
+      'Access denied. Only Google email addresses granted access to the shared Google Doc can use this app.'
     );
     err.code = 'ACCESS_DENIED';
     throw err;

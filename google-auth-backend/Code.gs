@@ -1,13 +1,13 @@
 /**
  * GarmentsAddiction Google Apps Script Backend ($0 Free Forever)
  *
- * Automatically syncs website access with your Google Drive `plain.txt` sharing permissions!
- * - Only Google accounts granted access (Owner / Editor / Viewer) to `plain.txt` can log in.
+ * Automatically syncs website access with your shared Google Doc's sharing permissions!
+ * - Only Google accounts granted access (Owner / Editor / Viewer) to the Google Doc can log in.
  * - Email validation only — verified users can log in from any device.
- * - If you remove someone from `plain.txt` in Google Drive, their website access stops immediately.
+ * - If you remove someone from the shared Google Doc, their website access stops immediately.
  */
 
-const PLAIN_TXT_FILE_ID = '1oxgt8lQb_BNuYzb3Y6j1pzJPyEkmMJdm';
+const ACCESS_DOC_ID = '1zwHy9wouIW3w3ksQu1T86kfzUwlR1XAs3GbLZgtOSeI';
 const GOOGLE_CLIENT_ID = '139643066883-v12oao2h2pahq78l69etu2svan85hulb.apps.googleusercontent.com';
 
 function jsonOut(obj) {
@@ -17,7 +17,7 @@ function jsonOut(obj) {
 }
 
 function getAllowedDriveEmails() {
-  const file = DriveApp.getFileById(PLAIN_TXT_FILE_ID);
+  const file = DriveApp.getFileById(ACCESS_DOC_ID);
   const ownerEmail = String(file.getOwner()?.getEmail() || '').trim().toLowerCase();
   const emails = new Set();
   if (ownerEmail) emails.add(ownerEmail);
@@ -65,13 +65,13 @@ function doPost(e) {
       return jsonOut({ allowed: false, code: 'AUDIENCE_MISMATCH', error: 'Invalid Google OAuth client.' });
     }
 
-    // 2. Check live Google Drive sharing list on plain.txt
+    // 2. Check live Google Drive sharing list on the access Google Doc
     const { ownerEmail, emails } = getAllowedDriveEmails();
     if (!emails.has(email)) {
       return jsonOut({
         allowed: false,
         code: 'ACCESS_DENIED',
-        error: 'Access denied. Your Google email does not have access to plain.txt on Google Drive. Contact admin.'
+        error: 'Access denied. Your Google email does not have access to the shared Google Doc. Contact admin.'
       });
     }
 

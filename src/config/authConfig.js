@@ -18,8 +18,8 @@ export const ADMIN_CONTACT_EMAIL =
 /**
  * Optional baked-in SHA-256 hashes of approved Google emails (lowercase).
  * Manage easily via: npm run auth:allow add buyer@gmail.com
- * When GOOGLE_AUTH_BACKEND_URL (Google Apps Script connected to plain.txt) is set,
- * live Google Drive sharing permissions on plain.txt are verified directly.
+ * When GOOGLE_AUTH_BACKEND_URL (Google Apps Script connected to your Google Doc) is set,
+ * live Google Drive sharing permissions on that document are verified directly.
  */
 export const AUTHORIZED_EMAIL_HASHES = [
   /*__GA_AUTH_HASHES_START__*/
